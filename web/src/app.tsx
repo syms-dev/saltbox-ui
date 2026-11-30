@@ -9,7 +9,7 @@ import { ConfigPage } from './pages/config-page';
 import { ConnectPage } from './pages/connect-page';
 import { HomePage } from './pages/home-page';
 import { JobPage } from './pages/job-page';
-import { LibraryPage } from './pages/library-page';
+import { DiscImagesPage, FourKPage, LibraryPage, ProfilesPage, SeedingPage } from './pages/library-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { BackupsPage, HealthPage, NetworkPage, StoragePage } from './pages/server-pages';
 import { UpdatesPage } from './pages/updates-page';
@@ -61,6 +61,10 @@ export function App(): React.ReactNode {
         {/* System was split into the pages above; old links land on Health. */}
         <Route element={<OldSystemLink />} path="system" />
         <Route element={<LibraryPage />} path="library" />
+        <Route element={<FourKPage />} path="library/4k" />
+        <Route element={<ProfilesPage />} path="library/profiles" />
+        <Route element={<SeedingPage />} path="library/seeding" />
+        <Route element={<DiscImagesPage />} path="library/disc-images" />
         <Route element={<ConnectPage />} path="connect" />
         <Route element={<AutomationPage />} path="automation" />
         <Route element={<Navigate replace to="/config/accounts" />} path="config" />

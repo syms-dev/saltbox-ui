@@ -139,8 +139,8 @@ function useCommands(query: string, close: () => void): Command[] {
         group: 'Go to',
         icon: <LibraryIcon size={ICON} />,
         id: 'library',
-        keywords: 'quality profiles recyclarr disc images iso seeding ratio torrents',
-        label: 'Library: quality, disc images and seeding',
+        keywords: 'quality profiles recyclarr disc images iso seeding ratio torrents 4k uhd copies',
+        label: 'Library: 4K copies, quality, seeding and disc images',
         run: go('/library'),
       },
       {
@@ -165,7 +165,7 @@ function useCommands(query: string, close: () => void): Command[] {
         id: 'profiles',
         keywords: 'recyclarr trash guides quality profiles custom formats 4k 1080p',
         label: 'Quality profiles (Recyclarr)',
-        run: go('/library'),
+        run: go('/library/profiles'),
       },
       {
         group: 'Go to',

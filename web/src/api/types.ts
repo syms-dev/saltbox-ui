@@ -479,6 +479,8 @@ export type FourKFilms = {
 /** A film in the 1080p Radarr whose file is 4K; `blocked` says why it can't be moved yet. */
 export type FoundFilm = {
   blocked: string;
+  /** The picture size Radarr measured ("3840x1600"); "" when it hasn't measured the file. */
+  resolution?: string;
   /** The 1080p profile it is put on after its 4K file has gone, when its own accepts 4K. */
   profile_to: string;
   quality: string;
@@ -488,7 +490,13 @@ export type FoundFilm = {
   year: number | null;
 };
 
-export type FourKFound = { failed: string[]; films: FoundFilm[]; moving: number };
+export type FourKFound = {
+  failed: string[];
+  films: FoundFilm[];
+  moving: number;
+  /** Films Radarr hasn't measured: a 4K one named without "2160p" can't be told from 1080p. */
+  unmeasured?: number;
+};
 
 export type FourKMoveResult = { skipped: { title: string; why: string }[]; started: string[] };
 

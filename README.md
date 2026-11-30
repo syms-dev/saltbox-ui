@@ -127,7 +127,9 @@ have new images (Traefik and Authelia included, minus any you exclude) and
 sends you one summary. It leaves Saltbox itself alone, because `sb update` is
 meant to be run by a person.
 
-The Library page sets up quality profiles through Recyclarr (TRaSH Guides
+Library is a short overview of four jobs, each with a line on how it stands and
+a page of its own: 4K copies, quality profiles, seeding and disc images. It
+sets up quality profiles through Recyclarr (TRaSH Guides
 profiles, written to `/opt/recyclarr` with API keys read from the apps). It
 counts how many shows and films use each profile and has a button to move
 them all onto a synced one, since a sync creates profiles but assigns nothing.
@@ -151,7 +153,8 @@ and never the 1080p one. Only copies this page added are ever removed, so a 4K
 film added another way (a 4K request, by hand) stays. Nothing is removed if
 the `4k` tag disappears from Radarr altogether, and a scheduled sync that
 would remove more than three copies at once waits for you to confirm. The card
-also finds 4K files already sitting in Movies and, for the films you pick,
+also finds 4K files already sitting in Movies (by the picture size Radarr
+measured, not the file's name) and, for the films you pick,
 has Radarr 4K take them over (Radarr moves the file into `Movies-4K`; nothing
 is deleted) and your Radarr then search for a 1080p copy. A film on a profile
 that accepts 4K (such as Any) is put on a 1080p one once its 4K file has gone
@@ -172,13 +175,13 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 0.5.3. Treat it as a beta.
+Version 0.5.4. Treat it as a beta.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 526 tests; pass on Python 3.12 and 3.14 |
-| Web unit tests (Vitest) | 125 tests pass |
-| End-to-end tests (Playwright, Chromium) | 80 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
+| Python tests (pytest) | 528 tests; pass on Python 3.12 and 3.14 |
+| Web unit tests (Vitest) | 130 tests pass |
+| End-to-end tests (Playwright, Chromium) | 86 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it |
 | Real servers | **One**: Ubuntu 26.04, Python 3.14, local drives pooled with mergerfs, Plex, qBittorrent behind Gluetun (ProtonVPN) |
 
@@ -255,7 +258,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=0.5.3
+V=0.5.4
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```

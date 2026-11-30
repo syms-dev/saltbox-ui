@@ -380,8 +380,14 @@ textarea:hover:not(:disabled) {
   }
 
   button.small,
-  .button.small {
-    min-height: 2.5rem;
+  .button.small,
+  summary {
+    min-height: 2.75rem;
+  }
+
+  /* Kept a list item, so its disclosure arrow stays; padding centres the text. */
+  summary {
+    padding-block: var(--space-2);
   }
 }
 

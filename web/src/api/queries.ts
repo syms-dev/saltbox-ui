@@ -472,8 +472,9 @@ export function useMarkFourK(): UseMutationResult<FourKSyncResult, Error, { mark
 }
 
 /** 4K files sitting in the 1080p library, and moves under way. */
-export function useFourKFound(): UseQueryResult<FourKFound> {
+export function useFourKFound(enabled = true): UseQueryResult<FourKFound> {
   return useQuery({
+    enabled,
     queryFn: ({ signal }) => apiFetch<FourKFound>(API_ROUTES.FOURK_FOUND, { signal }),
     queryKey: ['fourk-found'],
     // While films are moving, look again so the count goes down as they finish.

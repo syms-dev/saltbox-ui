@@ -16,6 +16,7 @@ import { useConfirm, useToast } from '../components/feedback';
 import { jobTitle } from '../components/shell';
 import { formatRelative } from '../format';
 import { useJobActions } from '../lib/actions';
+import { BackToLibrary, CardTitle } from './library-back';
 import styles from './recyclarr-card.module.css';
 
 const LABELS: Record<RecyclarrApp, string> = { radarr: 'Movies', sonarr: 'TV shows' };
@@ -282,37 +283,41 @@ function ProfileUsage(): React.ReactNode {
   );
 }
 
-export function RecyclarrCard(): React.ReactNode {
+export function RecyclarrCard({ page = false }: { page?: boolean } = {}): React.ReactNode {
   const recyclarr = useRecyclarr();
   const apps = useApps();
   const actions = useJobActions();
   const app = apps.data?.find((a) => a.role === 'recyclarr');
   return (
-    <section aria-labelledby="recyclarr-title" className="card">
-      <h2 className={styles['title']} id="recyclarr-title">
-        <SlidersHorizontal aria-hidden="true" size={18} /> Quality profiles
-      </h2>
-      <p className="muted small">
-        Recyclarr keeps Sonarr and Radarr’s quality profiles and custom formats in line with the TRaSH Guides, so they
-        grab good releases and skip bad ones.
-      </p>
-      {recyclarr.data === undefined ? (
-        <p className="muted small">Reading…</p>
-      ) : !recyclarr.data.installed ? (
-        <div className="row">
-          <span className="muted">Recyclarr is not installed.</span>
-          {app === undefined ? null : (
-            <button className="small primary" onClick={() => void actions.install(app)} type="button">
-              <PackagePlus aria-hidden="true" size={15} /> Install Recyclarr
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          <Editor key={JSON.stringify(recyclarr.data.selected)} status={recyclarr.data} />
-          <ProfileUsage />
-        </>
-      )}
-    </section>
+    <>
+      {page ? <BackToLibrary /> : null}
+
+      <section aria-labelledby="recyclarr-title" className="card">
+        <CardTitle className={styles['title']} id="recyclarr-title" page={page}>
+          <SlidersHorizontal aria-hidden="true" size={18} /> Quality profiles
+        </CardTitle>
+        <p className="muted small">
+          Recyclarr keeps Sonarr and Radarr’s quality profiles and custom formats in line with the TRaSH Guides, so they
+          grab good releases and skip bad ones.
+        </p>
+        {recyclarr.data === undefined ? (
+          <p className="muted small">Reading…</p>
+        ) : !recyclarr.data.installed ? (
+          <div className="row">
+            <span className="muted">Recyclarr is not installed.</span>
+            {app === undefined ? null : (
+              <button className="small primary" onClick={() => void actions.install(app)} type="button">
+                <PackagePlus aria-hidden="true" size={15} /> Install Recyclarr
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <Editor key={JSON.stringify(recyclarr.data.selected)} status={recyclarr.data} />
+            <ProfileUsage />
+          </>
+        )}
+      </section>
+    </>
   );
 }

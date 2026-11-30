@@ -1,6 +1,6 @@
-import { LoaderCircle, MonitorPlay, Search } from 'lucide-react';
+import { Check, LoaderCircle, MonitorPlay, Search } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import {
   useConnectFourK,
@@ -18,6 +18,7 @@ import { useConfirm, useToast } from '../components/feedback';
 import { formatBytes } from '../format';
 import { ICONS, LABELS } from './connect-page';
 import connect from './connect-page.module.css';
+import { BackToLibrary, CardTitle } from './library-back';
 import styles from './recyclarr-card.module.css';
 
 type Step = 'radarr' | 'install' | 'starting' | 'connect' | 'ready';
@@ -52,7 +53,7 @@ export function syncSummary(result: FourKSyncResult): string {
 }
 
 /** 4K files already in the 1080p library: move them to Radarr 4K, and get 1080p instead. */
-function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
+function AlreadyInMovies({ folder, primary }: { folder: string; primary: boolean }): React.ReactNode {
   const found = useFourKFound();
   const move = useMoveFourK();
   const confirm = useConfirm();
@@ -60,7 +61,9 @@ function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
   const data = found.data;
   if (data === undefined) return null;
   const ready = data.films.filter((film) => film.blocked === '');
-  if (data.films.length === 0 && data.moving === 0 && data.failed.length === 0) return null;
+  if (data.films.length === 0 && data.moving === 0 && data.failed.length === 0 && (data.unmeasured ?? 0) === 0) {
+    return null;
+  }
 
   async function moveThem(films: FoundFilm[]): Promise<void> {
     const total = films.reduce((sum, film) => sum + film.size, 0);
@@ -106,13 +109,20 @@ function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
 
   return (
     <div className="stack-sm">
-      <p className="small">
-        <strong>4K films already in Movies.</strong> These films&apos; files are 4K but sit in the 1080p library, so
-        Plex converts them for everyone watching remotely.
+      <h3 className={styles['section']}>4K files still in Movies</h3>
+      <p className="muted small">
+        These films are 4K but sit in the 1080p library, so Plex converts them for everyone watching remotely.
       </p>
       {data.moving === 0 ? null : (
         <p className="note small">
           {data.moving} film{data.moving === 1 ? ' is' : 's are'} moving. Each then gets a 1080p search in your Radarr.
+        </p>
+      )}
+      {(data.unmeasured ?? 0) === 0 ? null : (
+        <p className="muted small">
+          Radarr hasn&apos;t measured {data.unmeasured} of your films, so a 4K one among them whose name doesn&apos;t
+          say 2160p can&apos;t be found yet. In Radarr, turn on Analyse video files (Settings, Media Management, with
+          advanced settings shown); it measures them over the next day.
         </p>
       )}
       {data.failed.map((line) => (
@@ -127,7 +137,9 @@ function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
               <span className={styles['filmName']}>
                 <strong>{film.title}</strong>{' '}
                 <span className="muted">
-                  {film.year ?? ''} · {film.quality} · {formatBytes(film.size)}
+                  {film.year ?? ''} ·{' '}
+                  {(film.resolution ?? '') === '' ? film.quality : (film.resolution ?? '').replace('x', '×')} ·{' '}
+                  {formatBytes(film.size)}
                 </span>
                 {film.blocked === '' ? null : <span className="small muted">Not yet: {film.blocked}.</span>}
                 {film.blocked === '' && film.profile_to !== '' ? (
@@ -150,7 +162,7 @@ function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
         <div className="row">
           <span className="spacer" />
           <button
-            className="primary small"
+            className={primary ? 'primary small' : 'small'}
             disabled={move.isPending}
             onClick={() => void moveThem(ready)}
             type="button"
@@ -221,17 +233,10 @@ function Films(): React.ReactNode {
   const held = data?.held.length ?? 0;
   return (
     <div className="stack-sm">
-      <p className="small">
-        <strong>Step 3.</strong> Choose the films you want in 4K. Each gets a copy in Radarr 4K
-        {data?.profile == null ? '' : ` (profile ${data.profile})`}, which searches for it. You can also tag a film{' '}
-        <code>4k</code> in Radarr; that is picked up within 15 minutes.
+      <h3 className={styles['section']}>Your films in 4K</h3>
+      <p className="muted small">
+        Add 4K to a film and Radarr 4K searches for it{data?.profile == null ? '' : ` (profile ${data.profile})`}.
       </p>
-      {data === undefined || data.profile === null || TRASH_UHD.includes(data.profile) ? null : (
-        <p className="note small">
-          New copies get Radarr 4K&apos;s own &quot;{data.profile}&quot; profile. For the TRaSH Guides 4K profile, save
-          and sync Quality profiles above first: Radarr 4K gets the 2160p ones.
-        </p>
-      )}
       {held === 0 ? null : (
         <div className="note warn row">
           <span className="small">
@@ -278,7 +283,7 @@ function Films(): React.ReactNode {
                 </span>
                 <button
                   aria-pressed={film.marked}
-                  className={`small ${film.marked ? '' : 'primary'}`}
+                  className="small"
                   disabled={mark.isPending}
                   onClick={() => void toggle(film)}
                   type="button"
@@ -316,8 +321,38 @@ function Connections({ tasks }: { tasks: SetupTask[] }): React.ReactNode {
   );
 }
 
+type SetupStep = { detail: string; done: boolean; label: string };
+
+/** The three steps to 4K copies, and which are done. */
+export function setupSteps(data: FourK, step: Step | null, profile: string | null): SetupStep[] {
+  const installed = data.listed && data.installed;
+  return [
+    {
+      detail: `A second Radarr, keeping its films in ${data.folder}. Your first Radarr restarts while it installs.`,
+      done: installed,
+      label: 'Set up Radarr 4K',
+    },
+    {
+      detail:
+        step === 'starting'
+          ? 'Radarr 4K is installed and starting. Once it runs, connect it here.'
+          : 'Its folder, download apps, indexers and Autoscan, like the first Radarr.',
+      done: step === 'ready',
+      label: 'Connect it',
+    },
+    {
+      detail:
+        profile === null
+          ? 'Radarr 4K gets the 2160p profiles when you save and sync Quality profiles.'
+          : `New copies get Radarr 4K's own "${profile}" profile until you save and sync Quality profiles; it then gets the TRaSH Guides 4K one.`,
+      done: profile !== null && TRASH_UHD.includes(profile),
+      label: 'Give it the 4K profile',
+    },
+  ];
+}
+
 /** 4K copies, step by step. This step: a second Radarr for 4K, connected like the first. */
-export function FourKCard(): React.ReactNode {
+export function FourKCard({ page = false }: { page?: boolean } = {}): React.ReactNode {
   const fourk = useFourK();
   const setup = useSetupFourK();
   const link = useConnectFourK();
@@ -366,69 +401,98 @@ export function FourKCard(): React.ReactNode {
 
   const data = fourk.data;
   const step = data === undefined ? null : fourkStep(data);
+  const ready = step === 'ready';
+  // The profile new copies get; shared with the film list below (same query).
+  const films = useFourKFilms('', ready);
+  const steps = data === undefined ? [] : setupSteps(data, step, films.data?.profile ?? null);
+  const current = steps.findIndex((s) => !s.done);
   return (
-    <section aria-labelledby="fourk-title" className="card stack-sm">
-      <h2 className={styles['title']} id="fourk-title">
-        <MonitorPlay aria-hidden="true" size={18} /> 4K copies
-      </h2>
-      <p className="muted small">
-        Keep every film in 1080p, which plays everywhere without converting, and add a 4K copy only of the films you ask
-        for. The 4K copies live in their own Radarr and folder, so the 1080p library is never touched.
-      </p>
-      {data === undefined ? (
+    <>
+      {page ? <BackToLibrary /> : null}
+      <section aria-labelledby="fourk-title" className="card stack-sm">
+        <CardTitle className={styles['title']} id="fourk-title" page={page}>
+          <MonitorPlay aria-hidden="true" size={18} /> 4K copies
+        </CardTitle>
         <p className="muted small">
-          {fourk.isError ? `Could not read it: ${fourk.error.message}` : 'Reading your Radarr setup…'}
+          Every film in 1080p, which plays everywhere without converting, and a 4K copy only of the films you choose.
         </p>
-      ) : step === 'radarr' ? (
-        <p className="small">Install Radarr first: the 4K copies need a second Radarr beside it.</p>
-      ) : step === 'install' ? (
-        <div className="row">
-          <p className="small">
-            <strong>Step 1.</strong> A second Radarr for 4K, keeping its films in <code>{data.folder}</code>.
+        <details className="small">
+          <summary>How it works</summary>
+          <ul className={styles['how']}>
+            <li>4K copies live in their own Radarr (Radarr 4K) and folder; the 1080p library is never touched.</li>
+            <li>
+              A film gets a 4K copy when you add it here, or tag it <code>4k</code> in Radarr (picked up within 15
+              minutes).
+            </li>
+            <li>Removing it deletes the 4K copy and its files, after asking. Never the 1080p film.</li>
+            <li>Only copies added here are ever removed: 4K films added another way stay.</li>
+          </ul>
+        </details>
+        {data === undefined ? (
+          <p className="muted small">
+            {fourk.isError ? `Could not read it: ${fourk.error.message}` : 'Reading your Radarr setup…'}
           </p>
-          <span className="spacer" />
-          <button
-            className="primary small"
-            disabled={busy || setup.isPending}
-            onClick={() => void install(data)}
-            type="button"
-          >
-            Set up Radarr 4K
-          </button>
-        </div>
-      ) : step === 'starting' ? (
-        <p className="small">
-          Radarr 4K is installed and starting. Once it runs, this card connects it to your download apps.
-        </p>
-      ) : (
-        <>
-          <div className="row">
-            <p className="small">
-              <strong>{step === 'ready' ? 'Radarr 4K is connected.' : 'Step 2.'}</strong>{' '}
-              {step === 'ready'
-                ? `It keeps its films in ${data.folder}.`
-                : 'Connect it like the first Radarr: its folder, download apps, indexers and Autoscan.'}
-            </p>
-            <span className="spacer" />
-            {step === 'connect' ? (
-              <button className="primary small" disabled={link.isPending} onClick={connectIt} type="button">
-                {link.isPending ? <LoaderCircle aria-hidden="true" className="spin" size={14} /> : null}
-                {link.isPending ? 'Connecting…' : 'Connect Radarr 4K'}
-              </button>
-            ) : null}
-          </div>
-          {step === 'ready' ? (
-            <details className="small">
-              <summary>Its connections</summary>
-              <Connections tasks={data.connect?.tasks ?? []} />
-            </details>
-          ) : (
-            <Connections tasks={data.connect?.tasks ?? []} />
-          )}
-          {step === 'ready' ? <AlreadyInMovies folder={data.folder} /> : null}
-          {step === 'ready' ? <Films /> : null}
-        </>
-      )}
-    </section>
+        ) : step === 'radarr' ? (
+          <p className="small">Install Radarr first: the 4K copies need a second Radarr beside it.</p>
+        ) : (
+          <>
+            {current === -1 ? (
+              <p className="small">
+                <strong>Radarr 4K is ready.</strong> Its films go to <code>{data.folder}</code>.
+              </p>
+            ) : (
+              <div className={styles['setup']}>
+                <p className="small">
+                  <strong>
+                    Step {current + 1} of {steps.length}: {steps[current]?.label}
+                  </strong>
+                </p>
+                <ol aria-label="Setting up 4K copies" className={styles['steps']}>
+                  {steps.map((s, index) => (
+                    <li
+                      aria-current={index === current ? 'step' : undefined}
+                      className={s.done ? styles['done'] : ''}
+                      key={s.label}
+                    >
+                      {s.done ? <Check aria-hidden="true" size={16} /> : <span aria-hidden="true">{index + 1}</span>}{' '}
+                      {s.label}
+                      <span className="visually-hidden">{s.done ? ' (done)' : index === current ? ' (now)' : ''}</span>
+                    </li>
+                  ))}
+                </ol>
+                <p className="muted small">{steps[current]?.detail}</p>
+                {step === 'install' ? (
+                  <button
+                    className="primary"
+                    disabled={busy || setup.isPending}
+                    onClick={() => void install(data)}
+                    type="button"
+                  >
+                    Set up Radarr 4K
+                  </button>
+                ) : step === 'connect' ? (
+                  <button className="primary" disabled={link.isPending} onClick={connectIt} type="button">
+                    {link.isPending ? <LoaderCircle aria-hidden="true" className="spin" size={16} /> : null}
+                    {link.isPending ? 'Connecting…' : 'Connect Radarr 4K'}
+                  </button>
+                ) : step === 'ready' ? (
+                  <Link className="button primary" to="/library/profiles">
+                    Set the 4K profile
+                  </Link>
+                ) : null}
+              </div>
+            )}
+            {data.connect === null ? null : (
+              <details className="small" open={step === 'connect'}>
+                <summary>Radarr 4K&apos;s connections</summary>
+                <Connections tasks={data.connect.tasks} />
+              </details>
+            )}
+            {ready ? <AlreadyInMovies folder={data.folder} primary={current === -1} /> : null}
+            {ready ? <Films /> : null}
+          </>
+        )}
+      </section>
+    </>
   );
 }

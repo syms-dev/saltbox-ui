@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FourK, FourKFilm, FourKFilms } from '../api/types';
 import { renderAt, stubApi } from '../test-utils';
-import { FourKCard, copyState, fourkStep, syncSummary } from './fourk-card';
+import { FourKCard, copyState, fourkStep, setupSteps, syncSummary } from './fourk-card';
 
 const NONE: FourK = {
   connect: null,
@@ -58,7 +58,7 @@ describe('FourKCard', () => {
     });
     renderAt(<FourKCard />);
     const card = await screen.findByRole('region', { name: '4K copies' });
-    await within(card).findByText(/A second Radarr for 4K/);
+    await within(card).findByText('Step 1 of 3: Set up Radarr 4K');
     fireEvent.click(within(card).getByRole('button', { name: 'Set up Radarr 4K' }));
     const dialog = await screen.findByRole('dialog', { name: 'Set up a 4K Radarr?' });
     expect(dialog).toHaveTextContent('Adds radarr4k to radarr_instances');
@@ -127,7 +127,8 @@ describe('choosing films', () => {
     renderAt(<FourKCard />);
     const list = await screen.findByRole('list', { name: 'Films' });
     expect(screen.getByText(/profile UHD Bluray \+ WEB/)).toBeInTheDocument();
-    expect(screen.queryByText(/For the TRaSH Guides 4K profile/)).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Setting up 4K copies' })).toBeNull(); // all three done
+    expect(screen.getByText('Radarr 4K is ready.')).toBeInTheDocument();
     expect(list).toHaveTextContent('in 4K · 54.0 GiB');
     fireEvent.click(within(list).getByRole('button', { name: 'Add 4K' }));
     await waitFor(() =>
@@ -173,7 +174,8 @@ describe('the 4K profile', () => {
   it('points at Quality profiles while Radarr 4K has only its own', async () => {
     stubApi({ '/fourk': READY, '/fourk/films': { ...FILMS, profile: 'Ultra-HD' }, '/fourk/found': NONE_FOUND });
     renderAt(<FourKCard />);
-    expect(await screen.findByText(/For the TRaSH Guides 4K profile/)).toBeInTheDocument();
+    expect(await screen.findByText('Step 3 of 3: Give it the 4K profile')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Set the 4K profile' })).toHaveAttribute('href', '/library/profiles');
   });
 });
 
@@ -239,5 +241,16 @@ describe('4K films already in Movies', () => {
     renderAt(<FourKCard />);
     expect(await screen.findByText(/1 film is moving/)).toBeInTheDocument();
     expect(screen.getByText(/import failed; nothing was moved/)).toBeInTheDocument();
+  });
+});
+
+describe('setupSteps', () => {
+  it('ticks off each step as it is done', () => {
+    const done = (data: FourK, profile: string | null): boolean[] =>
+      setupSteps(data, fourkStep(data), profile).map((step) => step.done);
+    expect(done(NONE, null)).toEqual([false, false, false]);
+    expect(done(CONNECTING, null)).toEqual([true, false, false]);
+    expect(done(READY, 'Ultra-HD')).toEqual([true, true, false]);
+    expect(done(READY, 'UHD Bluray + WEB')).toEqual([true, true, true]);
   });
 });

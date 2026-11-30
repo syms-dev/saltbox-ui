@@ -600,7 +600,7 @@ test.describe('system and setup', () => {
   });
 
   test('sets up a 4K Radarr after saying what it changes, as a job', async ({ page }) => {
-    await page.goto('/library');
+    await page.goto('/library/4k');
     const card = page.getByRole('region', { name: '4K copies' });
     await expect(card).toContainText('/mnt/unionfs/Media/Movies-4K');
     await card.getByRole('button', { name: 'Set up Radarr 4K' }).click();
@@ -614,7 +614,7 @@ test.describe('system and setup', () => {
   });
 
   test('sets up Recyclarr profiles and syncs them', async ({ page }) => {
-    await page.goto('/library');
+    await page.goto('/library/profiles');
     const card = page.getByRole('region', { name: 'Quality profiles' });
     await expect(card.getByRole('checkbox', { name: /WEB-1080p/ })).toBeChecked();
     await expect(card.getByRole('button', { name: 'Sync now' })).toBeDisabled(); // nothing saved yet
@@ -626,7 +626,7 @@ test.describe('system and setup', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('docker exec recyclarr recyclarr sync --preview');
     expect(await jobOutcome(page)).toBe('succeeded');
     await expect(page.getByRole('log', { name: 'Job log' })).toContainText('Created 42 New Custom Formats (preview)');
-    await page.goto('/library');
+    await page.goto('/library/profiles');
     await expect(page.getByRole('region', { name: 'Quality profiles' })).toContainText('Last run:');
     await expect(
       page.getByRole('region', { name: 'Quality profiles' }).getByRole('checkbox', { name: /UHD Bluray/ }),
@@ -653,7 +653,7 @@ test.describe('system and setup', () => {
     const line = downloads.getByRole('link', { name: /seeding/ });
     await expect(line).toHaveText('3 seeding (16.0 GiB) · no limit set');
     await line.click();
-    await expect(page).toHaveURL(/\/library$/);
+    await expect(page).toHaveURL(/\/library\/seeding$/);
     const seeding = page.getByRole('region', { name: 'Seeding' });
     await expect(seeding).toContainText('3 torrents (16.0 GiB), the longest for 40 days');
     await expect(seeding).toContainText('Stopped, still in qBittorrent1 torrent (6.0 GiB)');

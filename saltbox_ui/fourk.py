@@ -74,9 +74,58 @@ def accepts_uhd(profile: dict[str, Any] | None) -> bool:
     return profile is not None and walk(profile.get("items") or [], None)
 
 
+def quality_of(movie: dict[str, Any]) -> dict[str, Any]:
+    """Radarr's quality label for a film's file (``{"name": "Bluray-2160p", ...}``)."""
+    return ((movie.get("movieFile") or {}).get("quality") or {}).get("quality") or {}
+
+
 def file_resolution(movie: dict[str, Any]) -> int:
-    quality = ((movie.get("movieFile") or {}).get("quality") or {}).get("quality") or {}
-    return int(quality.get("resolution") or 0)
+    return int(quality_of(movie).get("resolution") or 0)
+
+
+# A 4K picture is about 3840 wide; a wide film is 3840x1600, so width decides, not height.
+UHD_WIDTH = 3200
+
+
+def measured(movie: dict[str, Any]) -> tuple[int, int] | None:
+    """The file's picture size as Radarr measured it (its media info), or None if not measured."""
+    text = str(((movie.get("movieFile") or {}).get("mediaInfo") or {}).get("resolution") or "")
+    width, _, height = text.partition("x")
+    if not (width.isdigit() and height.isdigit()) or int(width) == 0:
+        return None
+    return int(width), int(height)
+
+
+def is_uhd(movie: dict[str, Any]) -> bool:
+    """Whether a film's file is 4K: by its measured picture, else by Radarr's quality label.
+
+    The label comes mostly from the file's name when Radarr imported it, so a 4K file
+    named without "2160p" is labelled 1080p or Unknown; the measured size is the truth.
+    """
+    size = measured(movie)
+    if size is not None:
+        return size[0] >= UHD_WIDTH or size[1] >= UHD
+    return file_resolution(movie) >= UHD
+
+
+def uhd_quality(current: dict[str, Any], definitions: list[dict[str, Any]]) -> dict[str, Any]:
+    """The 2160p quality matching a file's label (Bluray-1080p gives Bluray-2160p), so Radarr 4K
+    doesn't take a mislabelled 4K file for a lesser one and replace it."""
+    qualities = [d.get("quality") or {} for d in definitions]
+    uhd = [q for q in qualities if int(q.get("resolution") or 0) == UHD]
+    tests = (
+        lambda q: (
+            q.get("source") == current.get("source")
+            and q.get("modifier") == current.get("modifier")
+        ),
+        lambda q: q.get("source") == current.get("source"),
+        lambda q: q.get("name") == "Bluray-2160p",
+    )
+    for same in tests:
+        found = next((q for q in uhd if same(q)), None)
+        if found is not None:
+            return found
+    return uhd[0] if uhd else current
 
 
 def hd_profile_for(profiles: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -288,8 +337,12 @@ class FourK:
         copies = {int(m.get("tmdbId") or 0): m for m in uhd.get("/movie") or []}
         moving = self._state().get("moving") or {}
         films = []
+        unmeasured = 0
         for movie in hd.get("/movie") or []:
-            if not movie.get("hasFile") or file_resolution(movie) < UHD:
+            if not movie.get("hasFile"):
+                continue
+            if not is_uhd(movie):
+                unmeasured += measured(movie) is None
                 continue
             tmdb = int(movie.get("tmdbId") or 0)
             profile = profiles.get(movie.get("qualityProfileId"))
@@ -313,9 +366,9 @@ class FourK:
                     "title": str(movie.get("title", "")),
                     "year": movie.get("year"),
                     "size": int(film_file.get("size") or movie.get("sizeOnDisk") or 0),
-                    "quality": str(
-                        ((film_file.get("quality") or {}).get("quality") or {}).get("name", "")
-                    ),
+                    "quality": str(quality_of(movie).get("name", "")),
+                    # As Radarr measured the file ("3840x1600"); "" when it hasn't.
+                    "resolution": "x".join(map(str, measured(movie) or ())),
                     "blocked": blocked,
                     # The 1080p profile it is moved to before the search, when its own
                     # would accept 4K (and fetch it again).
@@ -324,7 +377,13 @@ class FourK:
             )
         films.sort(key=lambda f: f["title"].casefold())
         failed = self._state().get("failed") or {}
-        return {"films": films, "moving": len(moving), "failed": list(failed.values())}
+        return {
+            "films": films,
+            "moving": len(moving),
+            "failed": list(failed.values()),
+            # Films Radarr has not measured: if any is 4K, only a 2160p label would show it.
+            "unmeasured": unmeasured,
+        }
 
     def move(self, tmdb_ids: list[int]) -> dict[str, Any]:
         """Move these films' 4K files to Radarr 4K; the 1080p Radarr then searches for 1080p.
@@ -345,6 +404,7 @@ class FourK:
         failed = dict(state.get("failed") or {})
         result: dict[str, Any] = {"started": [], "skipped": []}
         profile = None
+        definitions: list[dict[str, Any]] | None = None
         for tmdb in sorted(wanted):
             film = candidates.get(tmdb)
             if film is None or film["blocked"]:
@@ -371,6 +431,14 @@ class FourK:
                 item = next((i for i in items or [] if i.get("path") == path), None)
                 if item is None:
                     raise FourKError(f"Radarr 4K can't see {path}")
+                label = (item.get("quality") or {}).get("quality") or {}
+                if int(label.get("resolution") or 0) < UHD:
+                    if definitions is None:
+                        definitions = uhd.get("/qualitydefinition") or []
+                    item["quality"] = {
+                        **(item.get("quality") or {}),
+                        "quality": uhd_quality(label, definitions),
+                    }
                 command = uhd.post(
                     "/command",
                     {

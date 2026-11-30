@@ -89,6 +89,8 @@ class FakeRadarr:
                 return self._send(201, tag)
             case "GET", ["qualityprofile"]:
                 return self._send(200, self.profiles)
+            case "GET", ["qualitydefinition"]:
+                return self._send(200, QUALITY_DEFINITIONS)
             case "GET", ["manualimport"]:
                 folder = query["folder"][0]
                 assert "movieId" not in query  # with it, Radarr ignores the folder
@@ -129,6 +131,19 @@ class FakeRadarr:
             if (movie.get("movieFile") or {}).get("path") not in self.disk:
                 movie.update(hasFile=False, movieFile=None)
 
+
+# As Radarr's /qualitydefinition lists them (a few of them).
+QUALITY_DEFINITIONS = [
+    {"quality": {"id": i, "name": n, "source": src, "resolution": r, "modifier": m}}
+    for i, n, src, r, m in (
+        (7, "Bluray-1080p", "bluray", 1080, "none"),
+        (19, "Bluray-2160p", "bluray", 2160, "none"),
+        (30, "Remux-1080p", "bluray", 1080, "remux"),
+        (31, "Remux-2160p", "bluray", 2160, "remux"),
+        (3, "WEBDL-1080p", "webdl", 1080, "none"),
+        (18, "WEBDL-2160p", "webdl", 2160, "none"),
+    )
+]
 
 LIBRARY = [film(1, "Dune"), film(2, "Troy"), film(3, "The Odyssey"), film(4, "Arrival")]
 
@@ -284,8 +299,23 @@ def test_the_routes(library, scratch_layout: Layout) -> None:
 
 
 # -- 4K films already in the 1080p library ----------------------------------------------------
-UHD_FILE = {"quality": {"quality": {"id": 19, "name": "Bluray-2160p", "resolution": 2160}}}
-HD_FILE = {"quality": {"quality": {"id": 7, "name": "Bluray-1080p", "resolution": 1080}}}
+UHD_FILE = {
+    "quality": {
+        "quality": {"id": 19, "name": "Bluray-2160p", "source": "bluray", "resolution": 2160}
+    }
+}
+HD_FILE = {
+    "quality": {
+        "quality": {
+            "id": 7,
+            "name": "Bluray-1080p",
+            "source": "bluray",
+            "resolution": 1080,
+            "modifier": "none",
+        },
+        "revision": {"version": 1},
+    }
+}
 
 
 def quality(name: str, resolution: int, allowed: bool) -> dict[str, Any]:
@@ -321,6 +351,10 @@ def mixed(tmp_path: Path):
         (2, "Troy", 1, UHD_FILE),
         (4, "Arrival", 2, UHD_FILE),
         (3, "The Odyssey", 1, HD_FILE),
+        # Labelled from its name as 1080p; Radarr measured the picture as 4K (a wide film).
+        (5, "Mission: Impossible", 1, dict(HD_FILE, mediaInfo={"resolution": "3840x1600"})),
+        # Really 1080p, measured so.
+        (6, "Rush Hour 2", 1, dict(HD_FILE, mediaInfo={"resolution": "1920x800"})),
     ):
         path = f"/mnt/unionfs/Media/Movies/{title} ({2000 + tmdb})/{title}.mkv"
         info = {"file": dict(file, size=60 * 10**9), "item": {"quality": file["quality"]}}
@@ -355,7 +389,12 @@ def test_a_profile_that_accepts_2160p_is_recognised() -> None:
 def test_4k_files_in_the_1080p_library_are_found_with_what_blocks_each(mixed) -> None:
     fourk, *_ = mixed
     found = {f["title"]: f for f in fourk.found()["films"]}
-    assert set(found) == {"Arrival", "Dune", "Troy"}  # The Odyssey is 1080p
+    # By the measured picture when Radarr has one, else by the label: The Odyssey and Rush
+    # Hour 2 are 1080p; Mission: Impossible is 4K although it is labelled 1080p.
+    assert set(found) == {"Arrival", "Dune", "Troy", "Mission: Impossible"}
+    assert found["Mission: Impossible"]["resolution"] == "3840x1600"
+    assert found["Mission: Impossible"]["quality"] == "Bluray-1080p"
+    assert fourk.found()["unmeasured"] == 1  # The Odyssey: only its label to go on
     assert found["Dune"]["blocked"] == "" and found["Dune"]["quality"] == "Bluray-2160p"
     assert found["Dune"]["size"] == 60 * 10**9 and found["Dune"]["profile_to"] == ""
     # On a profile that accepts 4K: movable, and put on a 1080p one before the search.
@@ -425,7 +464,7 @@ def test_the_move_routes(mixed, scratch_layout: Layout) -> None:
     svc = Services(scratch_layout)
     svc.fourk = fourk
     http = TestClient(create_app(services=svc))
-    assert len(http.get("/api/fourk/found").json()["films"]) == 3
+    assert len(http.get("/api/fourk/found").json()["films"]) == 4
     assert http.post("/api/fourk/move", json={"tmdb_ids": [2]}).json()["started"] == ["Troy"]
     assert http.post("/api/fourk/move", json={"tmdb_ids": []}).status_code == 422
 
@@ -440,3 +479,22 @@ def test_a_film_on_any_is_switched_to_1080p_only_after_its_4k_file_has_gone(mixe
     fourk.finish_moves()
     assert arrival["qualityProfileId"] == HD_ONLY["id"]
     assert [c["name"] for c in hd.commands] == ["RescanMovie", "MoviesSearch"]
+
+
+def test_a_mislabelled_4k_file_is_imported_as_2160p(mixed) -> None:
+    fourk, _hd, uhd, _ = mixed
+    assert fourk.move([5])["started"] == ["Mission: Impossible"]
+    quality = uhd.commands[0]["files"][0]["quality"]
+    assert quality["quality"]["name"] == "Bluray-2160p" and quality["quality"]["id"] == 19
+    assert quality["revision"] == {"version": 1}  # the rest of Radarr's reading is kept
+
+
+def test_the_2160p_counterpart_keeps_the_source_and_kind() -> None:
+    from saltbox_ui.fourk import uhd_quality
+
+    remux = {"name": "Remux-1080p", "source": "bluray", "modifier": "remux", "resolution": 1080}
+    web = {"name": "WEBDL-1080p", "source": "webdl", "modifier": "none", "resolution": 1080}
+    unknown = {"name": "Unknown", "source": "unknown", "modifier": "none", "resolution": 0}
+    assert uhd_quality(remux, QUALITY_DEFINITIONS)["name"] == "Remux-2160p"
+    assert uhd_quality(web, QUALITY_DEFINITIONS)["name"] == "WEBDL-2160p"
+    assert uhd_quality(unknown, QUALITY_DEFINITIONS)["name"] == "Bluray-2160p"

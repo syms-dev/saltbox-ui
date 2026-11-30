@@ -3,6 +3,36 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.4] — 2026-11-30
+
+### Fixed
+
+- **4K films already in Movies were missed.** They were found by Radarr's quality
+  label, which comes mostly from the file's name at import, so a 4K file named
+  without "2160p" was taken for 1080p: on one server, 2 of 23. They are now found
+  by the picture size Radarr measured (3,200 pixels wide or more, so a wide
+  3840x1600 film counts), and by the label only for a file Radarr hasn't
+  measured; the card says how many those are and how to have Radarr measure
+  them.
+- **A mislabelled 4K file moved to Radarr 4K kept its 1080p label**, so Radarr 4K
+  could take it for a lesser copy and replace it. The import now gives it the
+  matching 2160p quality (Bluray-1080p becomes Bluray-2160p, a remux stays a
+  remux).
+
+### Changed
+
+- **Library is an overview with a page per job.** It was four long cards on one
+  page (four screens on a phone). It now lists 4K copies, Quality profiles,
+  Seeding and Disc images, each with a line on how it stands, and each opens
+  its own page (`/library/4k`, `/library/profiles`, `/library/seeding`,
+  `/library/disc-images`) with a way back.
+- **4K copies shows its setup as steps** ("Step 2 of 3", with what's done), one
+  main button at a time, and links to Quality profiles rather than pointing
+  "above". The longer explanation is under "How it works".
+- **Bigger touch targets.** On touch screens every button, small ones included,
+  and every expandable heading is at least 44 px tall; Health's sort headers
+  were 17 px.
+
 ## [0.5.3] — 2026-11-30
 
 ### Changed

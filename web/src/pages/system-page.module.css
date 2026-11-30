@@ -185,9 +185,17 @@
   font: inherit;
   gap: var(--space-1);
   letter-spacing: inherit;
-  min-height: 0;
+  /* A sort button sits in a table header: as tall as WCAG asks of a target (24 px), and
+     taller where fingers tap. */
+  min-height: 1.5rem;
   padding: 0;
   text-transform: inherit;
+}
+
+@media (pointer: coarse) {
+  .sort {
+    min-height: 2.75rem;
+  }
 }
 
 .sort:hover {

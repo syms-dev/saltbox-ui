@@ -6,6 +6,7 @@ import { useSaveSeeding, useSeeding } from '../api/queries';
 import type { SeedingStatus } from '../api/types';
 import { useToast } from '../components/feedback';
 import { formatBytes } from '../format';
+import { BackToLibrary, CardTitle } from './library-back';
 import styles from './seeding-card.module.css';
 
 /** "3 torrents (12 GB)". */
@@ -101,73 +102,77 @@ function Limits({ status }: { status: SeedingStatus }): React.ReactNode {
 }
 
 /** Finished torrents that keep seeding, the limits that stop them, and apps for finer rules. */
-export function SeedingCard(): React.ReactNode {
+export function SeedingCard({ page = false }: { page?: boolean } = {}): React.ReactNode {
   const seeding = useSeeding();
   const status = seeding.data;
   if (status === undefined || !status.installed) return null;
   const tools = status.tools;
   return (
-    <section aria-labelledby="seeding-title" className="card stack-sm">
-      <h2 className={styles['title']} id="seeding-title">
-        <Sprout aria-hidden="true" size={18} /> Seeding
-      </h2>
-      {status.error !== '' || status.limits === undefined ? (
-        <p className="note warn small">qBittorrent did not answer: {status.error}</p>
-      ) : (
-        <>
-          <dl className={styles['facts']}>
-            <div>
-              <dt>Still seeding</dt>
-              <dd>
-                {torrentCount(status.seeding)}
-                {(status.seeding?.count ?? 0) > 0 && status.longest_seeding_days !== undefined
-                  ? `, the longest for ${status.longest_seeding_days} days`
-                  : ''}
-              </dd>
-            </div>
-            <div>
-              <dt>Stopped, still in qBittorrent</dt>
-              <dd>{torrentCount(status.stopped)}</dd>
-            </div>
-            {(status.categories ?? []).length === 0 ? null : (
+    <>
+      {page ? <BackToLibrary /> : null}
+
+      <section aria-labelledby="seeding-title" className="card stack-sm">
+        <CardTitle className={styles['title']} id="seeding-title" page={page}>
+          <Sprout aria-hidden="true" size={18} /> Seeding
+        </CardTitle>
+        {status.error !== '' || status.limits === undefined ? (
+          <p className="note warn small">qBittorrent did not answer: {status.error}</p>
+        ) : (
+          <>
+            <dl className={styles['facts']}>
               <div>
-                <dt>By category</dt>
+                <dt>Still seeding</dt>
                 <dd>
-                  {(status.categories ?? [])
-                    .map((c) => `${c.name === '' ? 'none' : c.name} ${c.seeding + c.stopped}`)
-                    .join(' · ')}
+                  {torrentCount(status.seeding)}
+                  {(status.seeding?.count ?? 0) > 0 && status.longest_seeding_days !== undefined
+                    ? `, the longest for ${status.longest_seeding_days} days`
+                    : ''}
                 </dd>
               </div>
-            )}
-          </dl>
-          {status.unlimited === true ? (
-            <p className="note warn small" role="status">
-              No seeding limit is set, so finished torrents seed forever and pile up. Sonarr and Radarr remove a
-              finished torrent only after qBittorrent has stopped it at a limit.
-            </p>
-          ) : null}
-          {status.limits.action === 'remove' || status.limits.action === 'remove_files' ? (
-            <p className="note warn small" role="status">
-              qBittorrent is set to remove torrents itself at the limit. Sonarr and Radarr report that as an error;
-              saving here changes it to stop.
-            </p>
-          ) : null}
-          <Limits key={JSON.stringify(status.limits)} status={status} />
-        </>
-      )}
-      {tools.length === 0 ? null : (
-        <p className="muted small">
-          For rules per tracker or category, or to clear out what is left stopped, the catalogs have{' '}
-          {tools.map((tool, index) => (
-            <span key={tool.role}>
-              {index === 0 ? '' : index === tools.length - 1 ? ' and ' : ', '}
-              <Link to={`/apps/${tool.repo}/${tool.role}`}>{tool.title}</Link>
-              {tool.installed ? ' (installed)' : ''}
-            </span>
-          ))}
-          .
-        </p>
-      )}
-    </section>
+              <div>
+                <dt>Stopped, still in qBittorrent</dt>
+                <dd>{torrentCount(status.stopped)}</dd>
+              </div>
+              {(status.categories ?? []).length === 0 ? null : (
+                <div>
+                  <dt>By category</dt>
+                  <dd>
+                    {(status.categories ?? [])
+                      .map((c) => `${c.name === '' ? 'none' : c.name} ${c.seeding + c.stopped}`)
+                      .join(' · ')}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            {status.unlimited === true ? (
+              <p className="note warn small" role="status">
+                No seeding limit is set, so finished torrents seed forever and pile up. Sonarr and Radarr remove a
+                finished torrent only after qBittorrent has stopped it at a limit.
+              </p>
+            ) : null}
+            {status.limits.action === 'remove' || status.limits.action === 'remove_files' ? (
+              <p className="note warn small" role="status">
+                qBittorrent is set to remove torrents itself at the limit. Sonarr and Radarr report that as an error;
+                saving here changes it to stop.
+              </p>
+            ) : null}
+            <Limits key={JSON.stringify(status.limits)} status={status} />
+          </>
+        )}
+        {tools.length === 0 ? null : (
+          <p className="muted small">
+            For rules per tracker or category, or to clear out what is left stopped, the catalogs have{' '}
+            {tools.map((tool, index) => (
+              <span key={tool.role}>
+                {index === 0 ? '' : index === tools.length - 1 ? ' and ' : ', '}
+                <Link to={`/apps/${tool.repo}/${tool.role}`}>{tool.title}</Link>
+                {tool.installed ? ' (installed)' : ''}
+              </span>
+            ))}
+            .
+          </p>
+        )}
+      </section>
+    </>
   );
 }

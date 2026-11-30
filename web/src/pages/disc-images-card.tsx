@@ -113,33 +113,54 @@ function Instance({
 }
 
 /** Films kept as whole-disc images (.iso, .img), and getting Radarr to replace them. */
-export function DiscImagesCard(): React.ReactNode {
+import { BackToLibrary, CardTitle } from './library-back';
+
+export function DiscImagesCard({ page = false }: { page?: boolean } = {}): React.ReactNode {
   const images = useDiscImages();
   const instances = images.data?.instances ?? [];
   const withFilms = instances.filter((i) => 'films' in i && i.films.length > 0);
   if (images.data === undefined || (withFilms.length === 0 && instances.every((i) => 'films' in i))) {
-    return null; // nothing to say: no Radarr, or no disc images
+    if (!page) return null; // nothing to say: no Radarr, or no disc images
+    return (
+      <>
+        <BackToLibrary />
+        <section aria-labelledby="disc-images-title" className="card stack-sm">
+          <CardTitle className="row" id="disc-images-title" page>
+            <Disc3 aria-hidden="true" size={18} /> Disc images in your films
+          </CardTitle>
+          <p className="muted small">
+            {images.data === undefined
+              ? 'Looking through your films…'
+              : 'No film in Radarr is a disc image (.iso, .img). Plex and Bazarr can read all of them.'}
+          </p>
+        </section>
+      </>
+    );
   }
   return (
-    <section aria-labelledby="disc-images-title" className="card stack-sm">
-      <h2 className="row" id="disc-images-title">
-        <Disc3 aria-hidden="true" size={18} /> Disc images in your films
-      </h2>
-      {instances.map((instance) =>
-        'error' in instance ? (
-          <p className="muted small" key={instance.name}>
-            Could not read {instance.name}: {instance.error}
-          </p>
-        ) : instance.films.length === 0 ? null : (
-          <Instance
-            blocked={instance.blocked_by_profile}
-            films={instance.films}
-            key={instance.name}
-            name={instance.name}
-            size={instance.size}
-          />
-        ),
-      )}
-    </section>
+    <>
+      {page ? <BackToLibrary /> : null}
+
+      <section aria-labelledby="disc-images-title" className="card stack-sm">
+        <CardTitle className="row" id="disc-images-title" page={page}>
+          <Disc3 aria-hidden="true" size={18} /> Disc images in your films
+        </CardTitle>
+        {instances.map((instance) =>
+          'error' in instance ? (
+            <p className="muted small" key={instance.name}>
+              Could not read {instance.name}: {instance.error}
+            </p>
+          ) : instance.films.length === 0 ? null : (
+            <Instance
+              blocked={instance.blocked_by_profile}
+              films={instance.films}
+              key={instance.name}
+              name={instance.name}
+              size={instance.size}
+            />
+          ),
+        )}
+      </section>
+    </>
   );
 }
