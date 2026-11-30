@@ -20,6 +20,7 @@ import posixpath
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,18 @@ def profile_for(profiles: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 UHD = 2160
+# How many finished moves the time-left estimate is based on.
+HISTORY_KEPT = 20
+
+
+def _when(value: Any) -> float | None:
+    """A Radarr timestamp ("2026-11-30T20:05:00Z") as seconds, or None."""
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 # Radarr's command states that mean it will not run (further).
 COMMAND_FAILED = {"failed", "aborted", "cancelled", "orphaned"}
 
@@ -446,6 +459,7 @@ class FourK:
             "failed": list(failed.values()),
             # Films Radarr has not measured: if any is 4K, only a 2160p label would show it.
             "unmeasured": unmeasured,
+            "progress": self.progress(),
         }
 
     def move(self, tmdb_ids: list[int]) -> dict[str, Any]:
@@ -527,6 +541,8 @@ class FourK:
             hd.put("/movie/editor", {"movieIds": [movie["id"]], "tags": [tag], "applyTags": "add"})
             moving[str(tmdb)] = {
                 "title": film["title"],
+                "size": film["size"],
+                "state": "waiting",
                 "hd_id": movie["id"],
                 "profile_to": film["profile_to"],
                 "import": command["id"],
@@ -535,7 +551,11 @@ class FourK:
             }
             failed.pop(str(tmdb), None)
             result["started"].append(film["title"])
-        self._update(added=ours, moving=moving, failed=failed)
+        batch = dict(state.get("batch") or {})
+        if not state.get("moving"):
+            batch = {"total": 0, "done": 0}  # a new run of moves
+        batch["total"] = int(batch.get("total") or 0) + len(result["started"])
+        self._update(added=ours, moving=moving, failed=failed, batch=batch)
         return result
 
     def finish_moves(self) -> list[str]:
@@ -545,19 +565,45 @@ class FourK:
         if not moving:
             return []
         hd, uhd = self._clients()
-        failed = dict(self._state().get("failed") or {})
+        state = self._state()
+        failed = dict(state.get("failed") or {})
+        history = list(state.get("history") or [])
+        batch = dict(state.get("batch") or {"total": len(moving), "done": 0})
+        if any(not step.get("size") for step in moving.values()):
+            # Moves started before sizes were kept: read them from Radarr once.
+            sizes = {
+                m.get("id"): int((m.get("movieFile") or {}).get("size") or m.get("sizeOnDisk") or 0)
+                for m in hd.get("/movie") or []
+            }
+            for step in moving.values():
+                step["size"] = step.get("size") or sizes.get(step.get("hd_id"), 0)
         finished = []
         for tmdb, step in list(moving.items()):
             if step.get("rescan") is None:
-                status = str(uhd.get(f"/command/{step['import']}").get("status", ""))
+                command = uhd.get(f"/command/{step['import']}") or {}
+                status = str(command.get("status", ""))
+                step["state"] = "moving" if status == "started" else step.get("state", "waiting")
+                if command.get("started"):
+                    step["started"] = _when(command["started"])
                 if status in COMMAND_FAILED:
                     failed[tmdb] = (
                         f"{step['title']}: Radarr 4K's import {status}; nothing was moved"
                     )
                     moving.pop(tmdb)
                 elif status == "completed":
+                    started, ended = _when(command.get("started")), _when(command.get("ended"))
+                    if (
+                        started is not None
+                        and ended is not None
+                        and ended > started
+                        and int(step.get("size") or 0) > 0
+                    ):
+                        history.append(
+                            {"size": int(step.get("size") or 0), "seconds": ended - started}
+                        )
                     rescan = hd.post("/command", {"name": "RescanMovie", "movieId": step["hd_id"]})
                     step["rescan"] = rescan["id"]
+                    step["state"] = "finishing"
                 continue
             status = str(hd.get(f"/command/{step['rescan']}").get("status", ""))
             if status == "completed" or status in COMMAND_FAILED:
@@ -576,8 +622,46 @@ class FourK:
                 hd.post("/command", {"name": "MoviesSearch", "movieIds": [step["hd_id"]]})
                 moving.pop(tmdb)
                 finished.append(str(step["title"]))
-        self._update(moving=moving, failed=failed)
+                batch["done"] = int(batch.get("done") or 0) + 1
+        self._update(moving=moving, failed=failed, history=history[-HISTORY_KEPT:], batch=batch)
         return finished
+
+    def progress(self, now: float | None = None) -> dict[str, Any] | None:
+        """How a run of moves is going: done of total, the film moving now, how many wait,
+        and the time left at the speed the finished moves went (None before the first)."""
+        state = self._state()
+        moving = state.get("moving") or {}
+        if not moving:
+            return None
+        now = time.time() if now is None else now
+        steps = list(moving.values())
+        current = next((s for s in steps if s.get("state") == "moving"), None)
+        history = state.get("history") or []
+        seconds = sum(float(h.get("seconds") or 0) for h in history)
+        moved = sum(int(h.get("size") or 0) for h in history)
+        rate = moved / seconds if seconds > 0 and moved > 0 else None
+        remaining = sum(int(s.get("size") or 0) for s in steps if s.get("state") != "finishing")
+        eta = None
+        sized = all(int(s.get("size") or 0) > 0 for s in steps)
+        if rate and sized:
+            eta = remaining / rate
+            if current is not None and current.get("started"):
+                eta = max(0.0, eta - (now - float(current["started"])))
+        batch = state.get("batch") or {}
+        return {
+            "total": int(batch.get("total") or len(steps)),
+            "done": int(batch.get("done") or 0),
+            "waiting": sum(1 for s in steps if s.get("state", "waiting") == "waiting"),
+            "current": None
+            if current is None
+            else {
+                "title": current.get("title"),
+                "size": int(current.get("size") or 0),
+                "started": current.get("started"),
+            },
+            "bytes_per_second": rate,
+            "seconds_left": eta,
+        }
 
     # -- the schedule ----------------------------------------------------------------------
     def tick(self, clock: Callable[[], float] = time.monotonic) -> dict[str, Any] | None:

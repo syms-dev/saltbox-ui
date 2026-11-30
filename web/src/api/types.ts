@@ -492,8 +492,20 @@ export type FoundFilm = {
   year: number | null;
 };
 
+/** A run of moves to Radarr 4K: Radarr moves one film at a time. */
+export type MoveProgress = {
+  /** At the speed of the moves finished so far; null before the first. */
+  bytes_per_second: number | null;
+  current: { size: number; started: number | null; title: string } | null;
+  done: number;
+  seconds_left: number | null;
+  total: number;
+  waiting: number;
+};
+
 export type FourKFound = {
   failed: string[];
+  progress?: MoveProgress | null;
   films: FoundFilm[];
   moving: number;
   /** Films Radarr hasn't measured: a 4K one named without "2160p" can't be told from 1080p. */

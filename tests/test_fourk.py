@@ -108,9 +108,16 @@ class FakeRadarr:
                 command = self.commands[int(ident) - 1]
                 command["polls"] += 1
                 if command["polls"] == 1 and command["name"] == "ManualImport":
-                    return self._send(200, {"status": "started"})
+                    return self._send(200, {"status": "started", "started": "2026-11-30T20:00:00Z"})
                 self._run(command)
-                return self._send(200, {"status": command.get("result", "completed")})
+                return self._send(
+                    200,
+                    {
+                        "status": command.get("result", "completed"),
+                        "started": "2026-11-30T20:00:00Z",
+                        "ended": "2026-11-30T20:05:00Z",
+                    },
+                )
         return self._send(404, {"message": "Not Found"})
 
     def _run(self, command: dict[str, Any]) -> None:
@@ -554,3 +561,54 @@ def test_plex_that_cant_be_read_falls_back_to_radarr(mixed) -> None:
         "Troy",
         "Mission: Impossible",
     }
+
+
+def test_a_run_of_moves_says_how_far_it_has_got_and_how_long_is_left(mixed) -> None:
+    from datetime import UTC, datetime
+
+    fourk, *_ = mixed
+    assert fourk.progress() is None
+    fourk.move([1, 2, 5])  # 60 GB each
+    waiting = fourk.progress()
+    assert waiting is not None
+    assert (waiting["total"], waiting["done"], waiting["waiting"]) == (3, 0, 3)
+    assert waiting["seconds_left"] is None  # no move has finished to go by
+    fourk.finish_moves()  # Radarr has started them
+    started = datetime(2026, 11, 30, 20, 0, tzinfo=UTC).timestamp()
+    moving = fourk.progress(now=started + 60)
+    assert moving is not None and moving["current"]["size"] == 60 * 10**9
+    fourk.finish_moves()  # each took 5 minutes: 200 MB/s
+    fourk.finish_moves()
+    assert fourk.progress() is None  # all done
+    state = fourk._state()
+    assert state["batch"] == {"total": 3, "done": 3}
+    assert state["history"][0] == {"size": 60 * 10**9, "seconds": 300.0}
+
+
+def test_time_left_goes_by_the_speed_of_finished_moves(mixed) -> None:
+    fourk, *_ = mixed
+    fourk.move([1, 2])
+    fourk._update(
+        history=[{"size": 60 * 10**9, "seconds": 300.0}],
+        moving={
+            "1": {"title": "Dune", "size": 60 * 10**9, "state": "moving", "started": 1000.0},
+            "2": {"title": "Troy", "size": 60 * 10**9, "state": "waiting"},
+        },
+    )
+    progress = fourk.progress(now=1100.0)
+    assert progress is not None
+    assert progress["bytes_per_second"] == 200 * 10**6
+    assert progress["seconds_left"] == 600.0 - 100.0  # two films at 5 minutes, 100 s in
+    assert progress["current"]["title"] == "Dune" and progress["waiting"] == 1
+
+
+def test_moves_started_before_sizes_were_kept_get_them_from_radarr(mixed) -> None:
+    fourk, *_ = mixed
+    fourk.move([1])
+    state = fourk._state()
+    for step in state["moving"].values():
+        del step["size"], step["state"]
+    fourk._update(moving=state["moving"], batch=None)
+    assert fourk.progress()["seconds_left"] is None  # no size: no estimate, not a wrong one
+    fourk.finish_moves()
+    assert next(iter(fourk._state()["moving"].values()))["size"] == 60 * 10**9

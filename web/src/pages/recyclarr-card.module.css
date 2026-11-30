@@ -147,3 +147,9 @@
   margin: var(--space-2) 0 0;
   padding-left: var(--space-5);
 }
+
+.progress {
+  accent-color: var(--color-accent);
+  height: 0.5rem;
+  width: 100%;
+}

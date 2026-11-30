@@ -1,5 +1,5 @@
 import { Check, LoaderCircle, MonitorPlay, Search } from 'lucide-react';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import {
@@ -13,9 +13,9 @@ import {
   useSetupFourK,
   useSyncFourK,
 } from '../api/queries';
-import type { FoundFilm, FourK, FourKFilm, FourKSyncResult, SetupTask } from '../api/types';
+import type { FoundFilm, FourK, FourKFilm, FourKSyncResult, MoveProgress, SetupTask } from '../api/types';
 import { useConfirm, useToast } from '../components/feedback';
-import { formatBytes } from '../format';
+import { formatBytes, formatSpeed } from '../format';
 import { ICONS, LABELS } from './connect-page';
 import connect from './connect-page.module.css';
 import { BackToLibrary, CardTitle } from './library-back';
@@ -50,6 +50,57 @@ export function syncSummary(result: FourKSyncResult): string {
     ...result.errors,
   ].filter((part) => part !== '');
   return parts.length === 0 ? 'Nothing to change.' : `${parts.join('; ')}.`;
+}
+
+/** "about 1 h 20 min": a time left, rounded the way people say it. */
+export function timeLeft(seconds: number): string {
+  if (seconds < 60) return 'under a minute';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `about ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `about ${hours} h${rest === 0 ? '' : ` ${rest} min`}`;
+}
+
+/** How a run of moves is going: done of total, the film moving now, and the time left. */
+export function Moving({ at, progress }: { at?: number; progress: MoveProgress }): React.ReactNode {
+  const { current, done, total, waiting } = progress;
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const now = at ?? clock;
+  const since = current?.started == null ? null : Math.max(0, now / 1000 - current.started);
+  return (
+    <div aria-label="Moving to 4K" className={styles['setup']} role="group">
+      <p className="small">
+        <strong>
+          Moving to 4K: {done} of {total} done
+        </strong>
+      </p>
+      <progress
+        aria-label={`${done} of ${total} films moved`}
+        className={styles['progress']}
+        max={total}
+        value={done}
+      />
+      {current === null ? (
+        <p className="muted small">Waiting for Radarr 4K to start the next film.</p>
+      ) : (
+        <p className="small">
+          Now: {current.title} ({formatBytes(current.size)})
+          {since === null ? '' : `, for ${timeLeft(since).replace('about ', '')}`}
+        </p>
+      )}
+      <p className="muted small">
+        {waiting > 0 ? `${waiting} waiting: Radarr moves one film at a time. ` : ''}
+        {progress.seconds_left === null || progress.bytes_per_second === null
+          ? 'The time left shows once the first film has moved.'
+          : `${timeLeft(progress.seconds_left)} left, at ${formatSpeed(progress.bytes_per_second)} (the speed of the moves so far).`}
+      </p>
+    </div>
+  );
 }
 
 /** 4K files already in the 1080p library: move them to Radarr 4K, and get 1080p instead. */
@@ -113,11 +164,7 @@ function AlreadyInMovies({ folder, primary }: { folder: string; primary: boolean
       <p className="muted small">
         These films are 4K but sit in the 1080p library, so Plex converts them for everyone watching remotely.
       </p>
-      {data.moving === 0 ? null : (
-        <p className="note small">
-          {data.moving} film{data.moving === 1 ? ' is' : 's are'} moving. Each then gets a 1080p search in your Radarr.
-        </p>
-      )}
+      {data.progress == null ? null : <Moving progress={data.progress} />}
       {(data.unmeasured ?? 0) === 0 ? null : (
         <p className="muted small">
           Radarr hasn&apos;t measured {data.unmeasured} of your films, so a 4K one among them whose name doesn&apos;t

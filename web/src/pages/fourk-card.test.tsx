@@ -1,9 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FourK, FourKFilm, FourKFilms } from '../api/types';
 import { renderAt, stubApi } from '../test-utils';
-import { FourKCard, copyState, fourkStep, setupSteps, syncSummary } from './fourk-card';
+import { FourKCard, Moving, copyState, fourkStep, setupSteps, syncSummary, timeLeft } from './fourk-card';
 
 const NONE: FourK = {
   connect: null,
@@ -236,10 +236,15 @@ describe('4K films already in Movies', () => {
     stubApi({
       '/fourk': READY,
       '/fourk/films': FILMS,
-      '/fourk/found': { failed: ["Troy: Radarr 4K's import failed; nothing was moved"], films: [], moving: 1 },
+      '/fourk/found': {
+        failed: ["Troy: Radarr 4K's import failed; nothing was moved"],
+        films: [],
+        moving: 1,
+        progress: { bytes_per_second: null, current: null, done: 0, seconds_left: null, total: 1, waiting: 1 },
+      },
     });
     renderAt(<FourKCard />);
-    expect(await screen.findByText(/1 film is moving/)).toBeInTheDocument();
+    expect(await screen.findByText('Moving to 4K: 0 of 1 done')).toBeInTheDocument();
     expect(screen.getByText(/import failed; nothing was moved/)).toBeInTheDocument();
   });
 });
@@ -252,5 +257,45 @@ describe('setupSteps', () => {
     expect(done(CONNECTING, null)).toEqual([true, false, false]);
     expect(done(READY, 'Ultra-HD')).toEqual([true, true, false]);
     expect(done(READY, 'UHD Bluray + WEB')).toEqual([true, true, true]);
+  });
+});
+
+describe('moving progress', () => {
+  it('says the time left the way people do', () => {
+    expect(timeLeft(30)).toBe('under a minute');
+    expect(timeLeft(12 * 60)).toBe('about 12 min');
+    expect(timeLeft(80 * 60)).toBe('about 1 h 20 min');
+    expect(timeLeft(120 * 60)).toBe('about 2 h');
+  });
+
+  it('shows done of total, the film moving now, and the time left', () => {
+    render(
+      <Moving
+        at={1_100_000}
+        progress={{
+          bytes_per_second: 200e6,
+          current: { size: 60e9, started: 1000, title: 'Dune' },
+          done: 3,
+          seconds_left: 80 * 60,
+          total: 21,
+          waiting: 17,
+        }}
+      />,
+    );
+    expect(screen.getByText('Moving to 4K: 3 of 21 done')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: '3 of 21 films moved' })).toHaveAttribute('value', '3');
+    expect(screen.getByText(/Now: Dune \(55\.9 GiB\), for 2 min/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/17 waiting: Radarr moves one film at a time\. about 1 h 20 min left, at 190\.7 MiB\/s/),
+    ).toBeInTheDocument();
+  });
+
+  it('waits for the first film before estimating', () => {
+    render(
+      <Moving
+        progress={{ bytes_per_second: null, current: null, done: 0, seconds_left: null, total: 21, waiting: 21 }}
+      />,
+    );
+    expect(screen.getByText(/The time left shows once the first film has moved\./)).toBeInTheDocument();
   });
 });

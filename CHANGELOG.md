@@ -3,6 +3,18 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.6] — 2026-11-30
+
+### Added
+
+- **Progress for moving 4K films.** Radarr moves one film at a time (it runs a
+  single disk-heavy command at once), and a film moved to a folder on another
+  drive of the pool is copied, not renamed, so a run of 20 can take hours. The
+  4K page now shows how many are done of how many, the film moving now and for
+  how long, how many wait, and the time left at the speed the finished moves
+  went (taken from Radarr's own start and end times). Moves started by an
+  earlier version get their sizes from Radarr, so the estimate covers them too.
+
 ## [0.5.5] — 2026-11-30
 
 ### Fixed
