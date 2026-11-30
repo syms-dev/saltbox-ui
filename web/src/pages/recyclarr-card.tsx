@@ -211,6 +211,12 @@ function InstanceUse({ use }: { use: ProfileUse }): React.ReactNode {
             Nothing is downloaded now. From then on {title} replaces a file when it finds a release the new profile
             prefers. To go back, set the old profile again in {title}.
           </p>
+          {use.app === 'radarr' ? (
+            <p>
+              Films whose file is 4K stay on their profile when this one doesn&apos;t take 4K, so Radarr can&apos;t
+              replace them with 1080p. Move those to 4K copies instead.
+            </p>
+          ) : null}
         </>
       ),
       confirmLabel: `Move ${moving} ${noun}`,
@@ -222,7 +228,13 @@ function InstanceUse({ use }: { use: ProfileUse }): React.ReactNode {
       {
         onError: (error) => toast({ body: error.message, title: 'Could not change the profiles', tone: 'danger' }),
         onSuccess: (result) =>
-          toast({ title: `${result.moved} ${noun} in ${title} now use ${result.profile}`, tone: 'ok' }),
+          toast({
+            ...((result.kept_4k ?? 0) > 0
+              ? { body: `${result.kept_4k} with a 4K file stayed where they were: move them to 4K copies first.` }
+              : {}),
+            title: `${result.moved} ${noun} in ${title} now use ${result.profile}`,
+            tone: 'ok',
+          }),
       },
     );
   }

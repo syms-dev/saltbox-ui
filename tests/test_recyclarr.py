@@ -164,7 +164,7 @@ def test_assign_moves_only_what_is_on_another_profile() -> None:
     sonarr.profiles.append({"id": 9, "name": "WEB-1080p"})
     sonarr.items[0]["qualityProfileId"] = 9
     result = recyclarr.assign(SONARR, 9, sonarr)
-    assert result == {"moved": 6, "total": 7, "profile": "WEB-1080p"}
+    assert result == {"moved": 6, "total": 7, "profile": "WEB-1080p", "kept_4k": 0}
     assert sonarr.edits == [{"seriesIds": [2, 3, 4, 5, 6, 7], "qualityProfileId": 9}]
     assert recyclarr.assign(SONARR, 9, sonarr)["moved"] == 0 and len(sonarr.edits) == 1
     with pytest.raises(recyclarr.RecyclarrError, match="no quality profile 77"):
@@ -297,3 +297,30 @@ def test_an_instance_added_after_the_profiles_were_saved_is_named(layout: Layout
 
 def test_nothing_is_missing_before_any_profiles_are_saved(layout: Layout) -> None:
     assert recyclarr.status(layout, with_4k(), {})["missing"] == {"sonarr": [], "radarr": []}
+
+
+def test_films_with_a_4k_file_stay_off_a_1080p_profile() -> None:
+    sonarr = Arr("series", "seriesIds", "sonarrkey0123456789")
+    sonarr.profiles.append(
+        {
+            "id": 9,
+            "name": "HD Bluray + WEB",
+            "items": [
+                {"quality": {"resolution": 1080}, "allowed": True, "items": []},
+                {"quality": {"resolution": 2160}, "allowed": False, "items": []},
+            ],
+        }
+    )
+    uhd_ids = {2, 3}
+    result = recyclarr.assign(SONARR, 9, sonarr, uhd_file=lambda item: item["id"] in uhd_ids)
+    assert result["kept_4k"] == 2 and result["moved"] == 5
+    assert sonarr.edits == [{"seriesIds": [1, 4, 5, 6, 7], "qualityProfileId": 9}]
+    # A profile that takes 4K too: nothing needs keeping back.
+    sonarr.profiles.append(
+        {
+            "id": 10,
+            "name": "Any",
+            "items": [{"quality": {"resolution": 2160}, "allowed": True, "items": []}],
+        }
+    )
+    assert recyclarr.assign(SONARR, 10, sonarr, uhd_file=lambda item: True)["kept_4k"] == 0

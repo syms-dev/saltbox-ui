@@ -498,3 +498,59 @@ def test_the_2160p_counterpart_keeps_the_source_and_kind() -> None:
     assert uhd_quality(remux, QUALITY_DEFINITIONS)["name"] == "Remux-2160p"
     assert uhd_quality(web, QUALITY_DEFINITIONS)["name"] == "WEBDL-2160p"
     assert uhd_quality(unknown, QUALITY_DEFINITIONS)["name"] == "Bluray-2160p"
+
+
+# -- Plex's measurements -----------------------------------------------------------------------
+class FakePlexLibrary:
+    """Plex's movie library as /library/sections and /all list it."""
+
+    def __init__(self, files: dict[str, dict[str, Any]]):
+        self.files = files
+
+    def handle(self, method: str, path: str, headers: dict[str, str], body: bytes | None):
+        assert headers.get("Accept") == "application/json"
+        if path == "/library/sections":
+            sections = [{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}]
+            return Response(200, json.dumps({"MediaContainer": {"Directory": sections}}).encode())
+        if path.startswith("/library/sections/1/all"):
+            items = [
+                {"Media": [{**media, "Part": [{"file": file}]}]}
+                for file, media in self.files.items()
+            ]
+            return Response(200, json.dumps({"MediaContainer": {"Metadata": items}}).encode())
+        raise AssertionError(f"Plex was asked for {path}")
+
+
+def test_plex_measurements_find_4k_files_radarr_labels_720p(mixed) -> None:
+    fourk, hd, *_ = mixed
+    # The Odyssey: Radarr says Bluray-1080p and never measured it; Plex measured it as 4K.
+    odyssey = next(m for m in hd.movies if m["tmdbId"] == 3)
+    net = FakeNetwork()
+    net.add(
+        "plex",
+        FakePlexLibrary(
+            {
+                odyssey["movieFile"]["path"]: {"width": 3840, "height": 2160},
+                "/elsewhere/Not In Radarr.mkv": {"videoResolution": "4k"},
+            }
+        ),
+    )
+    fourk.plex = lambda: Client("http://plex:32400", transport=net, name="plex")
+    found = {f["title"]: f for f in fourk.found()["films"]}
+    assert found["The Odyssey"]["resolution"] == "3840x2160"
+    assert found["The Odyssey"]["measured_by"] == "plex"
+    assert found["Mission: Impossible"]["measured_by"] == "radarr"
+    assert found["Dune"]["measured_by"] == ""  # only its 2160p label
+    assert fourk.found()["unmeasured"] == 0
+
+
+def test_plex_that_cant_be_read_falls_back_to_radarr(mixed) -> None:
+    fourk, *_ = mixed
+    net = FakeNetwork()  # no Plex there
+    fourk.plex = lambda: Client("http://plex:32400", transport=net, name="plex")
+    assert {f["title"] for f in fourk.found()["films"]} == {
+        "Arrival",
+        "Dune",
+        "Troy",
+        "Mission: Impossible",
+    }

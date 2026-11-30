@@ -1466,8 +1466,19 @@ def recyclarr_assign(request: Request, body: RecyclarrAssign) -> dict[str, Any]:
     )
     if service is None:
         raise HTTPException(404, f"no Sonarr or Radarr called {body.instance}")
+    uhd_file = None
+    if service.role == "radarr":
+        from ..fourk import is_uhd
+
+        sizes = services(request).fourk.plex_sizes()
+
+        def uhd_file(item: dict[str, Any]) -> bool:
+            return bool(item.get("hasFile")) and is_uhd(item, sizes)
+
     try:
-        result = recyclarr.assign(service, body.profile_id, getattr(setup, "transport", None))
+        result = recyclarr.assign(
+            service, body.profile_id, getattr(setup, "transport", None), uhd_file=uhd_file
+        )
     except recyclarr.RecyclarrError as error:
         raise HTTPException(404, str(error)) from error
     except SetupError as error:

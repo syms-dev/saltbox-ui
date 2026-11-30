@@ -124,7 +124,10 @@ class Services:
         self.dismissals = Dismissals(self.layout.state_dir / "dismissed.json")
         self.doctor = DoctorService(self, probe=self.doctor_probe)
         self.fourk = FourK(
-            self.layout.state_dir / "fourk.json", self._fourk_clients, f"{MEDIA_ROOT}/Movies-4K"
+            self.layout.state_dir / "fourk.json",
+            self._fourk_clients,
+            f"{MEDIA_ROOT}/Movies-4K",
+            plex=self._plex_client,
         )
         # A job can fix (or cause) what the Doctor found: check again on the next read.
         self.jobs.on_finish.append(lambda job: self.doctor.forget())
@@ -153,6 +156,23 @@ class Services:
             return None
         transport = getattr(setup, "transport", None)
         return arr_client(hd, transport), arr_client(uhd, transport)
+
+    def _plex_client(self) -> Any:
+        """Plex's API client, signed in with the token Saltbox keeps; None without one."""
+        from ..appsetup import AppSetup
+        from ..appsetup.http import Client
+
+        setup = (self.app_setup_factory or AppSetup)(self.layout)
+        found = setup.discover()
+        plex = found.first("plex")
+        if plex is None or not found.plex_token:
+            return None
+        return Client(
+            plex.host_url,
+            headers={"X-Plex-Token": found.plex_token},
+            transport=getattr(setup, "transport", None),
+            name=plex.name,
+        )
 
     def _after_install(self, job: Any) -> None:
         invalidate_containers()  # any job can have recreated, removed or restarted containers

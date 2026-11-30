@@ -479,7 +479,9 @@ export type FourKFilms = {
 /** A film in the 1080p Radarr whose file is 4K; `blocked` says why it can't be moved yet. */
 export type FoundFilm = {
   blocked: string;
-  /** The picture size Radarr measured ("3840x1600"); "" when it hasn't measured the file. */
+  /** Who measured the picture: Plex, Radarr, or "" when only the file's label says 4K. */
+  measured_by?: '' | 'plex' | 'radarr';
+  /** The measured picture size ("3840x1600"); "" when nobody measured the file. */
   resolution?: string;
   /** The 1080p profile it is put on after its 4K file has gone, when its own accepts 4K. */
   profile_to: string;

@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from secrets import token_hex
@@ -322,20 +323,44 @@ def usage(
     }
 
 
-def assign(service: Service, profile_id: int, transport: Transport | None = None) -> dict[str, Any]:
+def assign(
+    service: Service,
+    profile_id: int,
+    transport: Transport | None = None,
+    uhd_file: Callable[[dict[str, Any]], bool] | None = None,
+) -> dict[str, Any]:
     """Put every series or film of one app on quality profile ``profile_id``.
 
     This is the app's own mass editor (``PUT /series/editor`` or
     ``/movie/editor``). Nothing is searched for or downloaded by it; the app
     upgrades files later, as it finds releases the new profile prefers.
+
+    With ``uhd_file`` (which says whether a film's file is 4K), films with a 4K file
+    stay where they are when the profile accepts no 2160p quality: Radarr would
+    otherwise take a 4K file labelled 720p for a lesser one and replace it.
     """
+    from .fourk import accepts_uhd
+
     resource, ids_field, _noun = LIBRARY[service.role]
     client = arr_client(service, transport)
-    profiles = {p.get("id"): str(p.get("name", "")) for p in client.get("/qualityprofile") or []}
-    if profile_id not in profiles:
+    full = {p.get("id"): p for p in client.get("/qualityprofile") or []}
+    if profile_id not in full:
         raise RecyclarrError(f"{service.name} has no quality profile {profile_id}")
+    keep_uhd = uhd_file is not None and not accepts_uhd(full[profile_id])
     items = client.get(f"/{resource}") or []
-    ids = [item["id"] for item in items if item.get("qualityProfileId") != profile_id]
+    ids, kept = [], 0
+    for item in items:
+        if item.get("qualityProfileId") == profile_id:
+            continue
+        if keep_uhd and uhd_file is not None and uhd_file(item):
+            kept += 1
+            continue
+        ids.append(item["id"])
     if ids:
         client.put(f"/{resource}/editor", {ids_field: ids, "qualityProfileId": profile_id})
-    return {"moved": len(ids), "total": len(items), "profile": profiles[profile_id]}
+    return {
+        "moved": len(ids),
+        "total": len(items),
+        "profile": str(full[profile_id].get("name", "")),
+        "kept_4k": kept,
+    }

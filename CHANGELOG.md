@@ -3,6 +3,21 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.5] — 2026-11-30
+
+### Fixed
+
+- **4K films already in Movies were still missed.** On one server Radarr had
+  measured 18 of 68 files, and labelled known 4K films 720p from their names,
+  so 0.5.4 still found 2 of 23. Plex measures every file it adds, so its sizes
+  now come first, matched to Radarr's films by file path; Radarr's own
+  measurement and then its label are used only where Plex has nothing.
+- **Moving every film onto a 1080p profile could cost 4K files.** Radarr takes a
+  4K file it labels 720p for a lesser one, and on a 1080p profile would replace
+  it with a 1080p download. "Move all onto" on Quality profiles now leaves
+  films with a 4K file (as Plex or Radarr measured it) on their profile when
+  the new one takes no 4K, and says how many it kept back.
+
 ## [0.5.4] — 2026-11-30
 
 ### Fixed

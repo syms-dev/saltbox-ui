@@ -96,16 +96,59 @@ def measured(movie: dict[str, Any]) -> tuple[int, int] | None:
     return int(width), int(height)
 
 
-def is_uhd(movie: dict[str, Any]) -> bool:
-    """Whether a film's file is 4K: by its measured picture, else by Radarr's quality label.
+Sizes = dict[str, tuple[int, int]]
+# Plex's own name for a resolution, for a media item it gives no width for.
+PLEX_RESOLUTION = {"4k": (3840, 2160), "1080": (1920, 1080), "720": (1280, 720)}
+
+
+def file_size(
+    movie: dict[str, Any], plex: Sizes | None = None
+) -> tuple[tuple[int, int] | None, str]:
+    """The picture size of a film's file, and who measured it: ``plex``, ``radarr`` or ``""``.
+
+    Plex measures every file it adds, so it comes first (matched by the file's path).
+    Radarr measures only when "Analyse video files" is on, and not files from before.
+    """
+    path = str((movie.get("movieFile") or {}).get("path") or "")
+    if plex and path in plex:
+        return plex[path], "plex"
+    size = measured(movie)
+    return (size, "radarr") if size is not None else (None, "")
+
+
+def is_uhd(movie: dict[str, Any], plex: Sizes | None = None) -> bool:
+    """Whether a film's file is 4K: by a measured picture, else by Radarr's quality label.
 
     The label comes mostly from the file's name when Radarr imported it, so a 4K file
-    named without "2160p" is labelled 1080p or Unknown; the measured size is the truth.
+    named without "2160p" is labelled 1080p, 720p or Unknown; a measured size is the truth.
     """
-    size = measured(movie)
+    size, _ = file_size(movie, plex)
     if size is not None:
         return size[0] >= UHD_WIDTH or size[1] >= UHD
     return file_resolution(movie) >= UHD
+
+
+def plex_sizes(plex: Client | None) -> Sizes:
+    """Every film file in Plex's movie libraries, by path, with the picture size Plex measured."""
+    if plex is None:
+        return {}
+    sizes: Sizes = {}
+    sections = ((plex.get("/library/sections") or {}).get("MediaContainer") or {}).get("Directory")
+    for section in sections or []:
+        if section.get("type") != "movie":
+            continue
+        data = plex.get(f"/library/sections/{section.get('key')}/all", params={"type": "1"}) or {}
+        for item in (data.get("MediaContainer") or {}).get("Metadata") or []:
+            for media in item.get("Media") or []:
+                width, height = int(media.get("width") or 0), int(media.get("height") or 0)
+                if not width:
+                    width, height = PLEX_RESOLUTION.get(str(media.get("videoResolution")), (0, 0))
+                if not width:
+                    continue
+                for part in media.get("Part") or []:
+                    if part.get("file"):
+                        sizes[str(part["file"])] = (width, height)
+    return sizes
 
 
 def uhd_quality(current: dict[str, Any], definitions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -140,10 +183,18 @@ def hd_profile_for(profiles: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 class FourK:
-    def __init__(self, state_path: Path, clients: Clients, folder: str):
+    def __init__(
+        self,
+        state_path: Path,
+        clients: Clients,
+        folder: str,
+        plex: Callable[[], Client | None] = lambda: None,
+    ):
         self.state_path = state_path
         self.clients = clients
         self.folder = folder
+        # Plex, for the picture sizes it measured (None without Plex or its token).
+        self.plex = plex
         self._lock = threading.Lock()
         self._last_scheduled: float | None = None
 
@@ -329,6 +380,14 @@ class FourK:
         return uhd.post("/movie", body)
 
     # -- 4K films already in the 1080p library ------------------------------------------
+    def plex_sizes(self) -> Sizes:
+        """Plex's measured sizes; none when Plex can't be read (then Radarr's are used)."""
+        try:
+            return plex_sizes(self.plex())
+        except (SetupError, ValueError, TypeError, AttributeError) as error:
+            log.warning("4K: cannot read Plex's libraries: %s", error)
+            return {}
+
     def found(self) -> dict[str, Any]:
         """Films in the 1080p Radarr whose file is 2160p, and whether each can be moved."""
         hd, uhd = self._clients()
@@ -337,12 +396,14 @@ class FourK:
         copies = {int(m.get("tmdbId") or 0): m for m in uhd.get("/movie") or []}
         moving = self._state().get("moving") or {}
         films = []
+        sizes = self.plex_sizes()
         unmeasured = 0
         for movie in hd.get("/movie") or []:
             if not movie.get("hasFile"):
                 continue
-            if not is_uhd(movie):
-                unmeasured += measured(movie) is None
+            size, by = file_size(movie, sizes)
+            if not is_uhd(movie, sizes):
+                unmeasured += size is None
                 continue
             tmdb = int(movie.get("tmdbId") or 0)
             profile = profiles.get(movie.get("qualityProfileId"))
@@ -367,8 +428,10 @@ class FourK:
                     "year": movie.get("year"),
                     "size": int(film_file.get("size") or movie.get("sizeOnDisk") or 0),
                     "quality": str(quality_of(movie).get("name", "")),
-                    # As Radarr measured the file ("3840x1600"); "" when it hasn't.
-                    "resolution": "x".join(map(str, measured(movie) or ())),
+                    # As measured ("3840x1600"), and by whom: "plex", "radarr", or "" for a
+                    # file only its label calls 4K.
+                    "resolution": "x".join(map(str, size or ())),
+                    "measured_by": by,
                     "blocked": blocked,
                     # The 1080p profile it is moved to before the search, when its own
                     # would accept 4K (and fetch it again).

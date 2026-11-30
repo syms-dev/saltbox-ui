@@ -685,7 +685,14 @@ export function useRecyclarrUsage(enabled: boolean): UseQueryResult<RecyclarrUsa
 }
 
 type AssignInput = { instance: string; profile_id: number };
-type AssignResult = { moved: number; profile: string; total: number; usage: RecyclarrUsage };
+type AssignResult = {
+  /** Films with a 4K file left on their profile, since the new one takes no 4K. */
+  kept_4k?: number;
+  moved: number;
+  profile: string;
+  total: number;
+  usage: RecyclarrUsage;
+};
 
 /** Put every series or film of one app on one quality profile. */
 export function useAssignProfile(): UseMutationResult<AssignResult, Error, AssignInput> {
