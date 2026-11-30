@@ -3,6 +3,45 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.0] — 2026-11-30
+
+4K copies: every film in 1080p, which plays everywhere without converting, and a
+4K copy only of the films you ask for.
+
+### Added
+
+- **A 4K Radarr, from the Library page.** The 4K copies card adds `radarr4k` to
+  Saltbox's `radarr_instances`, runs `sb install radarr` as a job, then connects
+  the new instance on its own: its `Movies-4K` folder, download clients,
+  Prowlarr, Autoscan and settings.
+- **4K copies on request.** Mark a film from the card (it searches your
+  library) or tag it `4k` in Radarr; it gets a copy in Radarr 4K, which
+  searches for it. Unmarking deletes the 4K copy and its files, after asking,
+  and never the 1080p film. Only copies this added are ever removed; nothing is
+  removed if the `4k` tag disappears from Radarr; and a scheduled sync holds
+  back more than three removals at once until you confirm.
+- **Quality profiles per instance.** With a 4K instance, Recyclarr gives it the
+  chosen 2160p profiles and the first instance the rest (and a 4K instance
+  with none chosen gets the TRaSH Guides' 4K default).
+- **A Movies 4K library in Plex**, and a step saying to share it only with
+  people who watch on a 4K screen with a fast connection, so everyone else
+  plays the 1080p library without converting.
+- **Seerr 4K requests**: a check that Seerr has a 4K server pointing at
+  Radarr 4K, with the exact steps until it does.
+
+### Fixed
+
+- **Autoscan and instances added later.** Saltbox writes Autoscan's config only
+  when Autoscan is first installed, so an instance added afterwards had no
+  trigger, and its new files reached Plex only on Plex's own scans. Connect
+  apps now adds the missing trigger and restarts Autoscan.
+
+### Not yet checked
+
+- None of this has run against a real Radarr 4K yet; it is tested against
+  recorded API behaviour. Sharing in Plex and the 4K server in Seerr are steps
+  you do in those apps (checked from Seerr's settings).
+
 ## [0.4.0] — 2026-11-30
 
 The Doctor: checks for the problems that broke a real Saltbox server, each found
