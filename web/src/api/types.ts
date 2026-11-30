@@ -476,6 +476,20 @@ export type FourKFilms = {
   profile: string | null;
 };
 
+/** A film in the 1080p Radarr whose file is 4K; `blocked` says why it can't be moved yet. */
+export type FoundFilm = {
+  blocked: string;
+  quality: string;
+  size: number;
+  title: string;
+  tmdb_id: number;
+  year: number | null;
+};
+
+export type FourKFound = { failed: string[]; films: FoundFilm[]; moving: number };
+
+export type FourKMoveResult = { skipped: { title: string; why: string }[]; started: string[] };
+
 export type FourKSyncResult = { added: string[]; errors: string[]; held: string[]; removed: string[] };
 
 /** The 4K library: a second Radarr (`radarr4k`) and whether it is connected. */

@@ -6,12 +6,14 @@ import {
   useConnectFourK,
   useFourK,
   useFourKFilms,
+  useFourKFound,
   useJobs,
   useMarkFourK,
+  useMoveFourK,
   useSetupFourK,
   useSyncFourK,
 } from '../api/queries';
-import type { FourK, FourKFilm, FourKSyncResult, SetupTask } from '../api/types';
+import type { FoundFilm, FourK, FourKFilm, FourKSyncResult, SetupTask } from '../api/types';
 import { useConfirm, useToast } from '../components/feedback';
 import { formatBytes } from '../format';
 import { ICONS, LABELS } from './connect-page';
@@ -47,6 +49,112 @@ export function syncSummary(result: FourKSyncResult): string {
     ...result.errors,
   ].filter((part) => part !== '');
   return parts.length === 0 ? 'Nothing to change.' : `${parts.join('; ')}.`;
+}
+
+/** 4K files already in the 1080p library: move them to Radarr 4K, and get 1080p instead. */
+function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
+  const found = useFourKFound();
+  const move = useMoveFourK();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const data = found.data;
+  if (data === undefined) return null;
+  const ready = data.films.filter((film) => film.blocked === '');
+  if (data.films.length === 0 && data.moving === 0 && data.failed.length === 0) return null;
+
+  async function moveThem(films: FoundFilm[]): Promise<void> {
+    const total = films.reduce((sum, film) => sum + film.size, 0);
+    const ok = await confirm({
+      body: (
+        <>
+          <p>
+            Radarr 4K takes over {films.length === 1 ? 'this film' : `these ${films.length} films`} and moves the 4K
+            file{films.length === 1 ? '' : 's'} ({formatBytes(total)}) from Movies into <code>{folder}</code>, so in
+            Plex {films.length === 1 ? 'it moves' : 'they move'} to the Movies 4K library. Nothing is deleted.
+          </p>
+          <p>
+            Once a file has moved, your Radarr searches for a 1080p copy, which everyone else can play without
+            converting. That is {films.length} download{films.length === 1 ? '' : 's'}.
+          </p>
+        </>
+      ),
+      confirmLabel: 'Move to 4K',
+      title: `Move ${films.length} film${films.length === 1 ? '' : 's'} to the 4K library?`,
+    });
+    if (!ok) return;
+    move.mutate(
+      films.map((film) => film.tmdb_id),
+      {
+        onError: (error) => toast({ body: error.message, title: 'Nothing was moved', tone: 'danger' }),
+        onSuccess: (result) =>
+          toast({
+            body: [
+              result.started.length > 0 ? `Moving ${result.started.join(', ')}.` : '',
+              ...result.skipped.map((skip) => `${skip.title}: ${skip.why}.`),
+            ]
+              .filter((line) => line !== '')
+              .join(' '),
+            title: result.started.length > 0 ? 'Moving to 4K' : 'Nothing was moved',
+            tone: result.skipped.length > 0 ? 'danger' : 'ok',
+          }),
+      },
+    );
+  }
+
+  return (
+    <div className="stack-sm">
+      <p className="small">
+        <strong>4K films already in Movies.</strong> These films&apos; files are 4K but sit in the 1080p library, so
+        Plex converts them for everyone watching remotely.
+      </p>
+      {data.moving === 0 ? null : (
+        <p className="note small">
+          {data.moving} film{data.moving === 1 ? ' is' : 's are'} moving. Each then gets a 1080p search in your Radarr.
+        </p>
+      )}
+      {data.failed.map((line) => (
+        <p className="note warn small" key={line}>
+          {line}
+        </p>
+      ))}
+      {data.films.length === 0 ? null : (
+        <ul aria-label="4K films in Movies" className={styles['films']}>
+          {data.films.map((film) => (
+            <li key={film.tmdb_id}>
+              <span className={styles['filmName']}>
+                <strong>{film.title}</strong>{' '}
+                <span className="muted">
+                  {film.year ?? ''} · {film.quality} · {formatBytes(film.size)}
+                </span>
+                {film.blocked === '' ? null : <span className="small muted">Not yet: {film.blocked}.</span>}
+              </span>
+              <button
+                className="small"
+                disabled={film.blocked !== '' || move.isPending}
+                onClick={() => void moveThem([film])}
+                type="button"
+              >
+                Move
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {ready.length > 1 ? (
+        <div className="row">
+          <span className="spacer" />
+          <button
+            className="primary small"
+            disabled={move.isPending}
+            onClick={() => void moveThem(ready)}
+            type="button"
+          >
+            Move all {ready.length}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /** The library, searchable: mark a film for 4K, or take its 4K copy away. */
@@ -311,6 +419,7 @@ export function FourKCard(): React.ReactNode {
           ) : (
             <Connections tasks={data.connect?.tasks ?? []} />
           )}
+          {step === 'ready' ? <AlreadyInMovies folder={data.folder} /> : null}
           {step === 'ready' ? <Films /> : null}
         </>
       )}

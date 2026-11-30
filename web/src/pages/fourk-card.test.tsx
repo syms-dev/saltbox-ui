@@ -88,6 +88,8 @@ describe('FourKCard', () => {
   });
 });
 
+const NONE_FOUND = { failed: [], films: [], moving: 0 };
+
 const READY: FourK = { ...CONNECTING, connect: { summary: { done: 2 }, tasks: [] } };
 
 const TROY: FourKFilm = {
@@ -119,6 +121,7 @@ describe('choosing films', () => {
     const api = stubApi({
       '/fourk': READY,
       '/fourk/films': FILMS,
+      '/fourk/found': NONE_FOUND,
       'POST /fourk/mark': { added: [], errors: [], held: [], removed: [] },
     });
     renderAt(<FourKCard />);
@@ -150,6 +153,7 @@ describe('choosing films', () => {
     const api = stubApi({
       '/fourk': READY,
       '/fourk/films': { ...FILMS, held: [1, 2, 3, 4] },
+      '/fourk/found': NONE_FOUND,
       'POST /fourk/sync': { added: [], errors: [], held: [], removed: ['a', 'b', 'c', 'd'] },
     });
     renderAt(<FourKCard />);
@@ -167,8 +171,62 @@ describe('choosing films', () => {
 
 describe('the 4K profile', () => {
   it('points at Quality profiles while Radarr 4K has only its own', async () => {
-    stubApi({ '/fourk': READY, '/fourk/films': { ...FILMS, profile: 'Ultra-HD' } });
+    stubApi({ '/fourk': READY, '/fourk/films': { ...FILMS, profile: 'Ultra-HD' }, '/fourk/found': NONE_FOUND });
     renderAt(<FourKCard />);
     expect(await screen.findByText(/For the TRaSH Guides 4K profile/)).toBeInTheDocument();
+  });
+});
+
+describe('4K films already in Movies', () => {
+  const FOUND = {
+    failed: [],
+    films: [
+      { blocked: '', quality: 'Bluray-2160p', size: 60e9, title: 'Dune', tmdb_id: 1, year: 2021 },
+      { blocked: '', quality: 'WEBDL-2160p', size: 20e9, title: 'Troy', tmdb_id: 2, year: 2004 },
+      {
+        blocked: "its profile 'Any' accepts 4K, so Radarr would download 4K again",
+        quality: 'Bluray-2160p',
+        size: 50e9,
+        title: 'Arrival',
+        tmdb_id: 4,
+        year: 2016,
+      },
+    ],
+    moving: 0,
+  };
+
+  it('moves the ones it can, after saying what happens, and says why the rest wait', async () => {
+    const api = stubApi({
+      '/fourk': READY,
+      '/fourk/films': FILMS,
+      '/fourk/found': FOUND,
+      'POST /fourk/move': { skipped: [], started: ['Dune', 'Troy'] },
+    });
+    renderAt(<FourKCard />);
+    const list = await screen.findByRole('list', { name: '4K films in Movies' });
+    expect(list).toHaveTextContent("Not yet: its profile 'Any' accepts 4K");
+    expect(within(list).getAllByRole('button', { name: 'Move' })[2]).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move all 2' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Move 2 films to the 4K library?' });
+    expect(dialog).toHaveTextContent('Nothing is deleted.');
+    expect(dialog).toHaveTextContent('searches for a 1080p copy');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move to 4K' }));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(
+        '/api/fourk/move',
+        expect.objectContaining({ body: JSON.stringify({ tmdb_ids: [1, 2] }) }),
+      ),
+    );
+  });
+
+  it('shows moves under way and failures', async () => {
+    stubApi({
+      '/fourk': READY,
+      '/fourk/films': FILMS,
+      '/fourk/found': { failed: ["Troy: Radarr 4K's import failed; nothing was moved"], films: [], moving: 1 },
+    });
+    renderAt(<FourKCard />);
+    expect(await screen.findByText(/1 film is moving/)).toBeInTheDocument();
+    expect(screen.getByText(/import failed; nothing was moved/)).toBeInTheDocument();
   });
 });

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import posixpath
 import threading
 import time
 from collections.abc import Callable
@@ -52,6 +53,32 @@ def profile_for(profiles: list[dict[str, Any]]) -> dict[str, Any] | None:
     return profiles[0] if profiles else None
 
 
+UHD = 2160
+# Radarr's command states that mean it will not run (further).
+COMMAND_FAILED = {"failed", "aborted", "cancelled", "orphaned"}
+
+
+def accepts_uhd(profile: dict[str, Any] | None) -> bool:
+    """Whether a Radarr quality profile allows any 2160p quality (a group allows its members)."""
+
+    def walk(items: list[dict[str, Any]], inherited: bool | None) -> bool:
+        for item in items or []:
+            allowed = inherited if inherited is not None else bool(item.get("allowed"))
+            quality = item.get("quality") or {}
+            if allowed and int(quality.get("resolution") or 0) >= UHD:
+                return True
+            if walk(item.get("items") or [], allowed if item.get("items") else None):
+                return True
+        return False
+
+    return profile is not None and walk(profile.get("items") or [], None)
+
+
+def file_resolution(movie: dict[str, Any]) -> int:
+    quality = ((movie.get("movieFile") or {}).get("quality") or {}).get("quality") or {}
+    return int(quality.get("resolution") or 0)
+
+
 class FourK:
     def __init__(self, state_path: Path, clients: Clients, folder: str):
         self.state_path = state_path
@@ -60,24 +87,26 @@ class FourK:
         self._lock = threading.Lock()
         self._last_scheduled: float | None = None
 
-    # -- state: the copies this sync added ----------------------------------------------
-    def _ours(self) -> dict[str, dict[str, Any]]:
+    # -- state: the copies this sync added, and moves under way -----------------------------
+    def _state(self) -> dict[str, Any]:
         try:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        added = data.get("added") if isinstance(data, dict) else None
+        return data if isinstance(data, dict) else {}
+
+    def _update(self, **values: Any) -> None:
+        safefs.write_private(self.state_path, json.dumps({**self._state(), **values}))
+
+    def _ours(self) -> dict[str, dict[str, Any]]:
+        added = self._state().get("added")
         return added if isinstance(added, dict) else {}
 
     def _save(self, ours: dict[str, dict[str, Any]], held: list[int] | None = None) -> None:
-        safefs.write_private(self.state_path, json.dumps({"added": ours, "held": held or []}))
+        self._update(added=ours, held=held or [])
 
     def _held(self) -> list[int]:
-        try:
-            data = json.loads(self.state_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        held = data.get("held") if isinstance(data, dict) else None
+        held = self._state().get("held")
         return [int(t) for t in held] if isinstance(held, list) else []
 
     # -- reading ---------------------------------------------------------------------------
@@ -221,7 +250,9 @@ class FourK:
         self._save(ours, held)
         return result
 
-    def _add(self, uhd: Client, movie: dict[str, Any], profile: int) -> None:
+    def _add(
+        self, uhd: Client, movie: dict[str, Any], profile: int, *, search: bool = True
+    ) -> dict[str, Any]:
         tmdb = int(movie["tmdbId"])
         found = uhd.get("/movie/lookup/tmdb", params={"tmdbId": str(tmdb)})
         body = dict(found if isinstance(found, dict) else movie)
@@ -233,13 +264,171 @@ class FourK:
             monitored=True,
             minimumAvailability=movie.get("minimumAvailability") or "released",
             tags=[],
-            addOptions={"searchForMovie": True},
+            addOptions={"searchForMovie": search},
         )
-        uhd.post("/movie", body)
+        return uhd.post("/movie", body)
+
+    # -- 4K films already in the 1080p library ------------------------------------------
+    def found(self) -> dict[str, Any]:
+        """Films in the 1080p Radarr whose file is 2160p, and whether each can be moved."""
+        hd, uhd = self._clients()
+        profiles = {p["id"]: p for p in hd.get("/qualityprofile") or []}
+        copies = {int(m.get("tmdbId") or 0): m for m in uhd.get("/movie") or []}
+        moving = self._state().get("moving") or {}
+        films = []
+        for movie in hd.get("/movie") or []:
+            if not movie.get("hasFile") or file_resolution(movie) < UHD:
+                continue
+            tmdb = int(movie.get("tmdbId") or 0)
+            profile = profiles.get(movie.get("qualityProfileId"))
+            copy = copies.get(tmdb)
+            if str(tmdb) in moving:
+                blocked = "being moved now"
+            elif copy is not None and copy.get("hasFile"):
+                blocked = "Radarr 4K already has a 4K copy; this one is a second"
+            elif accepts_uhd(profile):
+                blocked = (
+                    f"its profile '{(profile or {}).get('name')}' accepts 4K, so Radarr would "
+                    "download 4K again: put it on a 1080p profile first (Quality profiles)"
+                )
+            else:
+                blocked = ""
+            film_file = movie.get("movieFile") or {}
+            films.append(
+                {
+                    "tmdb_id": tmdb,
+                    "title": str(movie.get("title", "")),
+                    "year": movie.get("year"),
+                    "size": int(film_file.get("size") or movie.get("sizeOnDisk") or 0),
+                    "quality": str(
+                        ((film_file.get("quality") or {}).get("quality") or {}).get("name", "")
+                    ),
+                    "blocked": blocked,
+                }
+            )
+        films.sort(key=lambda f: f["title"].casefold())
+        failed = self._state().get("failed") or {}
+        return {"films": films, "moving": len(moving), "failed": list(failed.values())}
+
+    def move(self, tmdb_ids: list[int]) -> dict[str, Any]:
+        """Move these films' 4K files to Radarr 4K; the 1080p Radarr then searches for 1080p.
+
+        Radarr 4K imports each file by moving it (its own Manual Import), so Radarr does
+        the moving. The 1080p Radarr is only asked to look again once that has finished.
+        """
+        with self._lock:
+            return self._move(set(tmdb_ids))
+
+    def _move(self, wanted: set[int]) -> dict[str, Any]:
+        hd, uhd = self._clients()
+        candidates = {f["tmdb_id"]: f for f in self.found()["films"]}
+        movies = {int(m.get("tmdbId") or 0): m for m in hd.get("/movie") or []}
+        copies = {int(m.get("tmdbId") or 0): m for m in uhd.get("/movie") or []}
+        state = self._state()
+        ours, moving = dict(state.get("added") or {}), dict(state.get("moving") or {})
+        failed = dict(state.get("failed") or {})
+        result: dict[str, Any] = {"started": [], "skipped": []}
+        profile = None
+        for tmdb in sorted(wanted):
+            film = candidates.get(tmdb)
+            if film is None or film["blocked"]:
+                why = film["blocked"] if film else "its file is not 4K, or it is not in Radarr"
+                result["skipped"].append(
+                    {"title": film["title"] if film else str(tmdb), "why": why}
+                )
+                continue
+            movie = movies[tmdb]
+            path = str((movie.get("movieFile") or {}).get("path") or "")
+            try:
+                copy = copies.get(tmdb)
+                if copy is None:
+                    if profile is None:
+                        profile = profile_for(uhd.get("/qualityprofile") or [])
+                        if profile is None:
+                            raise FourKError("Radarr 4K has no quality profile")
+                    copy = self._add(uhd, movie, int(profile["id"]), search=False)
+                ours[str(tmdb)] = {"title": movie.get("title"), "at": time.time()}
+                items = uhd.get(
+                    "/manualimport",
+                    params={"folder": posixpath.dirname(path), "filterExistingFiles": "false"},
+                )
+                item = next((i for i in items or [] if i.get("path") == path), None)
+                if item is None:
+                    raise FourKError(f"Radarr 4K can't see {path}")
+                command = uhd.post(
+                    "/command",
+                    {
+                        "name": "ManualImport",
+                        "importMode": "move",
+                        "files": [
+                            {
+                                "path": path,
+                                "folderName": item.get("folderName"),
+                                "movieId": copy["id"],
+                                "releaseGroup": item.get("releaseGroup"),
+                                "quality": item.get("quality"),
+                                "languages": item.get("languages") or [],
+                                "indexerFlags": item.get("indexerFlags") or 0,
+                            }
+                        ],
+                    },
+                )
+            except (FourKError, SetupError) as error:
+                result["skipped"].append({"title": film["title"], "why": str(error)})
+                continue
+            tag = self._tag_id(hd, create=True)
+            hd.put("/movie/editor", {"movieIds": [movie["id"]], "tags": [tag], "applyTags": "add"})
+            moving[str(tmdb)] = {
+                "title": film["title"],
+                "hd_id": movie["id"],
+                "import": command["id"],
+                "rescan": None,
+                "at": time.time(),
+            }
+            failed.pop(str(tmdb), None)
+            result["started"].append(film["title"])
+        self._update(added=ours, moving=moving, failed=failed)
+        return result
+
+    def finish_moves(self) -> list[str]:
+        """Carry each move on a step: once Radarr 4K has the file, the 1080p Radarr rescans;
+        once that is done, it searches for a 1080p copy. Returns the films finished."""
+        moving = dict(self._state().get("moving") or {})
+        if not moving:
+            return []
+        hd, uhd = self._clients()
+        failed = dict(self._state().get("failed") or {})
+        finished = []
+        for tmdb, step in list(moving.items()):
+            if step.get("rescan") is None:
+                status = str(uhd.get(f"/command/{step['import']}").get("status", ""))
+                if status in COMMAND_FAILED:
+                    failed[tmdb] = (
+                        f"{step['title']}: Radarr 4K's import {status}; nothing was moved"
+                    )
+                    moving.pop(tmdb)
+                elif status == "completed":
+                    rescan = hd.post("/command", {"name": "RescanMovie", "movieId": step["hd_id"]})
+                    step["rescan"] = rescan["id"]
+                continue
+            status = str(hd.get(f"/command/{step['rescan']}").get("status", ""))
+            if status == "completed" or status in COMMAND_FAILED:
+                hd.post("/command", {"name": "MoviesSearch", "movieIds": [step["hd_id"]]})
+                moving.pop(tmdb)
+                finished.append(str(step["title"]))
+        self._update(moving=moving, failed=failed)
+        return finished
 
     # -- the schedule ----------------------------------------------------------------------
     def tick(self, clock: Callable[[], float] = time.monotonic) -> dict[str, Any] | None:
-        """Sync every quarter of an hour, catching marks made in Radarr itself."""
+        """Carry moves on every minute; sync every quarter of an hour, catching marks made
+        in Radarr itself."""
+        if self._state().get("moving"):
+            try:
+                with self._lock:
+                    self.finish_moves()
+            except (FourKError, SetupError) as error:
+                log.warning("4K move: %s", error)
         now = clock()
         if self._last_scheduled is not None and now - self._last_scheduled < SCHEDULE_SECONDS:
             return None

@@ -3,6 +3,25 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.2] — 2026-11-30
+
+### Added
+
+- **Move the 4K films you already have into the 4K library.** The 4K copies
+  card lists films in your Radarr whose file is 2160p. For the ones you pick,
+  Radarr 4K takes the film over and imports its file by moving it into
+  `Movies-4K` (Radarr does the move; nothing is deleted), so in Plex it moves to
+  Movies 4K. Once Radarr 4K has the file, your Radarr looks again and searches
+  for a 1080p copy. A film whose 1080p profile would accept 4K (such as Any)
+  waits until it is on a 1080p profile, so Radarr can't fetch 4K again. Moves
+  are carried on in the background, a step a minute, and a failed import is
+  reported with nothing moved.
+
+### Not yet checked
+
+- The move uses Radarr's own Manual Import, checked against Radarr's source, and
+  is tested against a simulated Radarr; it has not yet moved a real film.
+
 ## [0.5.1] — 2026-11-30
 
 ### Fixed

@@ -37,6 +37,8 @@ import type {
   Doctor,
   FourK,
   FourKFilms,
+  FourKFound,
+  FourKMoveResult,
   FourKSyncResult,
   DoctorFixResult,
   DriveHealth,
@@ -466,6 +468,29 @@ export function useMarkFourK(): UseMutationResult<FourKSyncResult, Error, { mark
   return useMutation({
     mutationFn: ({ marked, tmdbId }) => apiPost<FourKSyncResult>(API_ROUTES.FOURK_MARK, { marked, tmdb_id: tmdbId }),
     onSettled: () => void client.invalidateQueries({ queryKey: ['fourk-films'] }),
+  });
+}
+
+/** 4K files sitting in the 1080p library, and moves under way. */
+export function useFourKFound(): UseQueryResult<FourKFound> {
+  return useQuery({
+    queryFn: ({ signal }) => apiFetch<FourKFound>(API_ROUTES.FOURK_FOUND, { signal }),
+    queryKey: ['fourk-found'],
+    // While films are moving, look again so the count goes down as they finish.
+    refetchInterval: (query) => ((query.state.data?.moving ?? 0) > 0 ? 30_000 : false),
+    staleTime: 30_000,
+  });
+}
+
+/** Move these films' 4K files to Radarr 4K; the 1080p Radarr then searches for 1080p. */
+export function useMoveFourK(): UseMutationResult<FourKMoveResult, Error, number[]> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (tmdbIds) => apiPost<FourKMoveResult>(API_ROUTES.FOURK_MOVE, { tmdb_ids: tmdbIds }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['fourk-found'] });
+      void client.invalidateQueries({ queryKey: ['fourk-films'] });
+    },
   });
 }
 

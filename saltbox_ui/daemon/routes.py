@@ -1739,6 +1739,25 @@ def fourk_sync(request: Request, body: FourKSync) -> dict[str, Any]:
     return _fourk_call(svc, lambda: svc.fourk.sync(confirmed=body.confirmed))
 
 
+@router.get("/fourk/found")
+def fourk_found(request: Request) -> dict[str, Any]:
+    """Films in the 1080p Radarr whose file is 4K, and whether each can be moved."""
+    svc = services(request)
+    return _fourk_call(svc, svc.fourk.found)
+
+
+class FourKMove(BaseModel):
+    tmdb_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/fourk/move")
+def fourk_move(request: Request, body: FourKMove) -> dict[str, Any]:
+    """Move these films' 4K files to Radarr 4K (Radarr moves them); the 1080p Radarr then
+    looks again and searches for a 1080p copy."""
+    svc = services(request)
+    return _fourk_call(svc, lambda: svc.fourk.move(body.tmdb_ids))
+
+
 @router.post("/fourk/connect")
 def fourk_connect(request: Request) -> dict[str, Any]:
     """Connect the 4K Radarr: its folder, download clients, Prowlarr, Autoscan, settings."""

@@ -24,8 +24,16 @@ def film(tmdb: int, title: str, **extra: Any) -> dict[str, Any]:
 class FakeRadarr:
     """A Radarr's films, tags and quality profiles, as its v3 API serves them."""
 
-    def __init__(self, movies: list[dict[str, Any]], profiles: list[dict[str, Any]]):
+    def __init__(
+        self,
+        movies: list[dict[str, Any]],
+        profiles: list[dict[str, Any]],
+        disk: dict[str, dict[str, Any]] | None = None,
+    ):
         self.movies = [dict(m, id=i + 1) for i, m in enumerate(movies)]
+        # Files on the shared disk, by path: what a rescan sees and an import moves.
+        self.disk = disk if disk is not None else {}
+        self.commands: list[dict[str, Any]] = []
         self.tags: list[dict[str, Any]] = []
         self.profiles = profiles
         self.added: list[dict[str, Any]] = []
@@ -78,7 +86,45 @@ class FakeRadarr:
                 return self._send(201, tag)
             case "GET", ["qualityprofile"]:
                 return self._send(200, self.profiles)
+            case "GET", ["manualimport"]:
+                folder = query["folder"][0]
+                assert "movieId" not in query  # with it, Radarr ignores the folder
+                found = [
+                    {"path": path, "folderName": folder.rsplit("/", 1)[-1], **info["item"]}
+                    for path, info in self.disk.items()
+                    if path.startswith(folder + "/")
+                ]
+                return self._send(200, found)
+            case "POST", ["command"]:
+                command = dict(data, id=len(self.commands) + 1, polls=0)
+                self.commands.append(command)
+                return self._send(201, {"id": command["id"], "status": "queued"})
+            case "GET", ["command", ident]:
+                command = self.commands[int(ident) - 1]
+                command["polls"] += 1
+                if command["polls"] == 1 and command["name"] == "ManualImport":
+                    return self._send(200, {"status": "started"})
+                self._run(command)
+                return self._send(200, {"status": command.get("result", "completed")})
         return self._send(404, {"message": "Not Found"})
+
+    def _run(self, command: dict[str, Any]) -> None:
+        if command.get("done"):
+            return
+        command["done"] = True
+        if command["name"] == "ManualImport" and command.get("result") != "failed":
+            for item in command["files"]:
+                info = self.disk.pop(item["path"])
+                movie = next(m for m in self.movies if m["id"] == item["movieId"])
+                new = (
+                    f"{movie['rootFolderPath']}/{movie['title']}/{item['path'].rsplit('/', 1)[-1]}"
+                )
+                self.disk[new] = info
+                movie.update(hasFile=True, movieFile=dict(info["file"], path=new))
+        if command["name"] == "RescanMovie":
+            movie = next(m for m in self.movies if m["id"] == command["movieId"])
+            if (movie.get("movieFile") or {}).get("path") not in self.disk:
+                movie.update(hasFile=False, movieFile=None)
 
 
 LIBRARY = [film(1, "Dune"), film(2, "Troy"), film(3, "The Odyssey"), film(4, "Arrival")]
@@ -232,3 +278,141 @@ def test_the_routes(library, scratch_layout: Layout) -> None:
     assert http.post("/api/fourk/sync", json={"confirmed": False}).json()["added"] == []
     svc.fourk = FourK(scratch_layout.state_dir / "x.json", lambda: None, FOLDER)
     assert http.get("/api/fourk/films").status_code == 409
+
+
+# -- 4K films already in the 1080p library ----------------------------------------------------
+UHD_FILE = {"quality": {"quality": {"id": 19, "name": "Bluray-2160p", "resolution": 2160}}}
+HD_FILE = {"quality": {"quality": {"id": 7, "name": "Bluray-1080p", "resolution": 1080}}}
+
+
+def quality(name: str, resolution: int, allowed: bool) -> dict[str, Any]:
+    return {"quality": {"name": name, "resolution": resolution}, "items": [], "allowed": allowed}
+
+
+HD_ONLY = {
+    "id": 1,
+    "name": "HD Bluray + WEB",
+    "items": [
+        quality("Bluray-1080p", 1080, True),
+        quality("Bluray-2160p", 2160, False),
+        {"name": "WEB 2160p", "allowed": False, "items": [quality("WEBDL-2160p", 2160, True)]},
+    ],
+}
+ANY = {
+    "id": 2,
+    "name": "Any",
+    "items": [
+        quality("Bluray-1080p", 1080, True),
+        {"name": "WEB 2160p", "allowed": True, "items": [quality("WEBDL-2160p", 2160, False)]},
+    ],
+}
+
+
+@pytest.fixture
+def mixed(tmp_path: Path):
+    """A 1080p Radarr holding 4K files: Troy and Dune on a 1080p profile, Arrival on Any."""
+    disk: dict[str, dict[str, Any]] = {}
+    movies = []
+    for tmdb, title, profile, file in (
+        (1, "Dune", 1, UHD_FILE),
+        (2, "Troy", 1, UHD_FILE),
+        (4, "Arrival", 2, UHD_FILE),
+        (3, "The Odyssey", 1, HD_FILE),
+    ):
+        path = f"/mnt/unionfs/Media/Movies/{title} ({2000 + tmdb})/{title}.mkv"
+        info = {"file": dict(file, size=60 * 10**9), "item": {"quality": file["quality"]}}
+        disk[path] = info
+        movies.append(
+            film(
+                tmdb,
+                title,
+                hasFile=True,
+                qualityProfileId=profile,
+                movieFile=dict(info["file"], path=path),
+            )
+        )
+    net = FakeNetwork()
+    hd = net.add("radarr", FakeRadarr(movies, [HD_ONLY, ANY], disk))
+    uhd = net.add("radarr4k", FakeRadarr([], [{"id": 5, "name": "UHD Bluray + WEB"}], disk))
+    clients = (
+        Client("http://radarr:7878/api/v3", transport=net, name="radarr"),
+        Client("http://radarr4k:7878/api/v3", transport=net, name="radarr4k"),
+    )
+    return FourK(tmp_path / "fourk.json", lambda: clients, FOLDER), hd, uhd, disk
+
+
+def test_a_profile_that_accepts_2160p_is_recognised() -> None:
+    from saltbox_ui.fourk import accepts_uhd
+
+    assert accepts_uhd(ANY) is True  # a 2160p quality inside an allowed group
+    assert accepts_uhd(HD_ONLY) is False
+    assert accepts_uhd(None) is False
+
+
+def test_4k_files_in_the_1080p_library_are_found_with_what_blocks_each(mixed) -> None:
+    fourk, *_ = mixed
+    found = {f["title"]: f for f in fourk.found()["films"]}
+    assert set(found) == {"Arrival", "Dune", "Troy"}  # The Odyssey is 1080p
+    assert found["Dune"]["blocked"] == "" and found["Dune"]["quality"] == "Bluray-2160p"
+    assert found["Dune"]["size"] == 60 * 10**9
+    assert "profile 'Any' accepts 4K" in found["Arrival"]["blocked"]
+
+
+def test_a_4k_film_moves_to_radarr_4k_and_the_1080p_radarr_then_searches(mixed) -> None:
+    fourk, hd, uhd, disk = mixed
+    result = fourk.move([1, 4])
+    assert result["started"] == ["Dune"]
+    assert (
+        result["skipped"][0]["title"] == "Arrival" and "accepts 4K" in result["skipped"][0]["why"]
+    )
+    [copy] = uhd.added
+    assert copy["addOptions"] == {"searchForMovie": False}  # it has a file coming
+    [command] = uhd.commands
+    assert command["name"] == "ManualImport" and command["importMode"] == "move"
+    assert command["files"][0]["path"].endswith("/Movies/Dune (2001)/Dune.mkv")
+    assert command["files"][0]["movieId"] == copy["id"]
+    assert next(m for m in hd.movies if m["tmdbId"] == 1)["tags"]  # marked for 4K
+    assert fourk.found()["moving"] == 1
+
+    assert fourk.finish_moves() == []  # Radarr 4K is still importing: nothing else yet
+    assert hd.commands == []
+    assert fourk.finish_moves() == []  # imported: the 1080p Radarr rescans
+    assert [c["name"] for c in hd.commands] == ["RescanMovie"]
+    assert any(p.startswith(FOLDER) for p in disk)
+    assert fourk.finish_moves() == ["Dune"]  # rescanned: it searches for 1080p
+    assert [c["name"] for c in hd.commands] == ["RescanMovie", "MoviesSearch"]
+    assert hd.commands[1]["movieIds"] == [next(m["id"] for m in hd.movies if m["tmdbId"] == 1)]
+    dune = next(m for m in hd.movies if m["tmdbId"] == 1)
+    assert dune["hasFile"] is False
+    assert next(m for m in uhd.movies if m["tmdbId"] == 1)["hasFile"] is True
+    assert fourk.found()["moving"] == 0
+    # It is ours now: unmarking it removes the 4K copy, never the 1080p film.
+    assert fourk.films("dune")["films"][0]["copy"]["ours"] is True
+
+
+def test_a_failed_import_is_reported_and_nothing_else_happens(mixed) -> None:
+    fourk, hd, uhd, _ = mixed
+    fourk.move([2])
+    uhd.commands[0]["result"] = "failed"
+    fourk.finish_moves()
+    fourk.finish_moves()
+    assert hd.commands == []
+    assert fourk.found()["failed"] == ["Troy: Radarr 4K's import failed; nothing was moved"]
+
+
+def test_moves_are_carried_on_by_the_schedule(mixed) -> None:
+    fourk, hd, _uhd, _ = mixed
+    fourk.move([2])
+    for _ in range(3):
+        fourk.tick(clock=lambda: 0.0)
+    assert [c["name"] for c in hd.commands] == ["RescanMovie", "MoviesSearch"]
+
+
+def test_the_move_routes(mixed, scratch_layout: Layout) -> None:
+    fourk, *_ = mixed
+    svc = Services(scratch_layout)
+    svc.fourk = fourk
+    http = TestClient(create_app(services=svc))
+    assert len(http.get("/api/fourk/found").json()["films"]) == 3
+    assert http.post("/api/fourk/move", json={"tmdb_ids": [2]}).json()["started"] == ["Troy"]
+    assert http.post("/api/fourk/move", json={"tmdb_ids": []}).status_code == 422

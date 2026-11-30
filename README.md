@@ -150,7 +150,12 @@ searches for. Unmarking a film deletes its 4K copy and files after asking,
 and never the 1080p one. Only copies this page added are ever removed, so a 4K
 film added another way (a 4K request, by hand) stays. Nothing is removed if
 the `4k` tag disappears from Radarr altogether, and a scheduled sync that
-would remove more than three copies at once waits for you to confirm.
+would remove more than three copies at once waits for you to confirm. The card
+also finds 4K files already sitting in Movies and, for the films you pick,
+has Radarr 4K take them over (Radarr moves the file into `Movies-4K`; nothing
+is deleted) and your Radarr then search for a 1080p copy. A film whose 1080p
+profile would accept 4K is left until it is on a 1080p one, so Radarr can't
+fetch 4K again.
 
 Config is the YAML files `sb` reads, with the same validation as
 `sb validate-config`.
@@ -167,12 +172,12 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 0.5.1. Treat it as a beta.
+Version 0.5.2. Treat it as a beta.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 518 tests; pass on Python 3.12 and 3.14 |
-| Web unit tests (Vitest) | 123 tests pass |
+| Python tests (pytest) | 524 tests; pass on Python 3.12 and 3.14 |
+| Web unit tests (Vitest) | 125 tests pass |
 | End-to-end tests (Playwright, Chromium) | 80 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it |
 | Real servers | **One**: Ubuntu 26.04, Python 3.14, local drives pooled with mergerfs, Plex, qBittorrent behind Gluetun (ProtonVPN) |
@@ -250,7 +255,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=0.5.1
+V=0.5.2
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```

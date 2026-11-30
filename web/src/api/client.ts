@@ -36,6 +36,8 @@ export const API_ROUTES = {
   FOURK: '/fourk',
   FOURK_CONNECT: '/fourk/connect',
   FOURK_FILMS: '/fourk/films',
+  FOURK_FOUND: '/fourk/found',
+  FOURK_MOVE: '/fourk/move',
   FOURK_MARK: '/fourk/mark',
   FOURK_SYNC: '/fourk/sync',
   FOURK_SETUP: '/fourk/setup',
