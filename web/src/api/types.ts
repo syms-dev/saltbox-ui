@@ -479,6 +479,8 @@ export type FourKFilms = {
 /** A film in the 1080p Radarr whose file is 4K; `blocked` says why it can't be moved yet. */
 export type FoundFilm = {
   blocked: string;
+  /** The 1080p profile it is put on after its 4K file has gone, when its own accepts 4K. */
+  profile_to: string;
   quality: string;
   size: number;
   title: string;

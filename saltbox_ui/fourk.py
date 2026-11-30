@@ -79,6 +79,17 @@ def file_resolution(movie: dict[str, Any]) -> int:
     return int(quality.get("resolution") or 0)
 
 
+def hd_profile_for(profiles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The 1080p Radarr's profile for a film whose 4K file has moved out: one that accepts
+    no 2160p quality, preferring the TRaSH Guides' "HD Bluray + WEB", then any "1080p"."""
+    hd = [p for p in profiles if not accepts_uhd(p)]
+    for wanted in ("hd bluray + web", "1080"):
+        for profile in hd:
+            if wanted in str(profile.get("name", "")).lower():
+                return profile
+    return hd[0] if hd else None
+
+
 class FourK:
     def __init__(self, state_path: Path, clients: Clients, folder: str):
         self.state_path = state_path
@@ -273,6 +284,7 @@ class FourK:
         """Films in the 1080p Radarr whose file is 2160p, and whether each can be moved."""
         hd, uhd = self._clients()
         profiles = {p["id"]: p for p in hd.get("/qualityprofile") or []}
+        fallback = hd_profile_for(list(profiles.values()))
         copies = {int(m.get("tmdbId") or 0): m for m in uhd.get("/movie") or []}
         moving = self._state().get("moving") or {}
         films = []
@@ -286,14 +298,15 @@ class FourK:
                 blocked = "being moved now"
             elif copy is not None and copy.get("hasFile"):
                 blocked = "Radarr 4K already has a 4K copy; this one is a second"
-            elif accepts_uhd(profile):
+            elif accepts_uhd(profile) and fallback is None:
                 blocked = (
-                    f"its profile '{(profile or {}).get('name')}' accepts 4K, so Radarr would "
-                    "download 4K again: put it on a 1080p profile first (Quality profiles)"
+                    f"its profile '{(profile or {}).get('name')}' accepts 4K, and your Radarr "
+                    "has no 1080p profile to move it to: save and sync Quality profiles first"
                 )
             else:
                 blocked = ""
             film_file = movie.get("movieFile") or {}
+            switch = accepts_uhd(profile) and fallback is not None
             films.append(
                 {
                     "tmdb_id": tmdb,
@@ -304,6 +317,9 @@ class FourK:
                         ((film_file.get("quality") or {}).get("quality") or {}).get("name", "")
                     ),
                     "blocked": blocked,
+                    # The 1080p profile it is moved to before the search, when its own
+                    # would accept 4K (and fetch it again).
+                    "profile_to": str(fallback.get("name")) if switch and fallback else "",
                 }
             )
         films.sort(key=lambda f: f["title"].casefold())
@@ -381,6 +397,7 @@ class FourK:
             moving[str(tmdb)] = {
                 "title": film["title"],
                 "hd_id": movie["id"],
+                "profile_to": film["profile_to"],
                 "import": command["id"],
                 "rescan": None,
                 "at": time.time(),
@@ -413,6 +430,18 @@ class FourK:
                 continue
             status = str(hd.get(f"/command/{step['rescan']}").get("status", ""))
             if status == "completed" or status in COMMAND_FAILED:
+                if step.get("profile_to"):
+                    # Only now, with the 4K file gone: a 1080p profile, so the search
+                    # can't bring 4K back.
+                    profiles = hd.get("/qualityprofile") or []
+                    target = next(
+                        (p for p in profiles if p.get("name") == step["profile_to"]), None
+                    )
+                    if target is not None and not accepts_uhd(target):
+                        hd.put(
+                            "/movie/editor",
+                            {"movieIds": [step["hd_id"]], "qualityProfileId": target["id"]},
+                        )
                 hd.post("/command", {"name": "MoviesSearch", "movieIds": [step["hd_id"]]})
                 moving.pop(tmdb)
                 finished.append(str(step["title"]))

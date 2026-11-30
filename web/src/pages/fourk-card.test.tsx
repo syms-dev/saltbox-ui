@@ -181,10 +181,19 @@ describe('4K films already in Movies', () => {
   const FOUND = {
     failed: [],
     films: [
-      { blocked: '', quality: 'Bluray-2160p', size: 60e9, title: 'Dune', tmdb_id: 1, year: 2021 },
-      { blocked: '', quality: 'WEBDL-2160p', size: 20e9, title: 'Troy', tmdb_id: 2, year: 2004 },
       {
-        blocked: "its profile 'Any' accepts 4K, so Radarr would download 4K again",
+        blocked: '',
+        profile_to: 'HD Bluray + WEB',
+        quality: 'Bluray-2160p',
+        size: 60e9,
+        title: 'Dune',
+        tmdb_id: 1,
+        year: 2021,
+      },
+      { blocked: '', profile_to: '', quality: 'WEBDL-2160p', size: 20e9, title: 'Troy', tmdb_id: 2, year: 2004 },
+      {
+        blocked: "its profile 'Any' accepts 4K, and your Radarr has no 1080p profile to move it to",
+        profile_to: '',
         quality: 'Bluray-2160p',
         size: 50e9,
         title: 'Arrival',
@@ -210,6 +219,8 @@ describe('4K films already in Movies', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Move 2 films to the 4K library?' });
     expect(dialog).toHaveTextContent('Nothing is deleted.');
     expect(dialog).toHaveTextContent('searches for a 1080p copy');
+    expect(dialog).toHaveTextContent('first put on a 1080p one');
+    expect(list).toHaveTextContent('Then put on HD Bluray + WEB, so it stays 1080p.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move to 4K' }));
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith(

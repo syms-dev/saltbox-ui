@@ -69,6 +69,9 @@ class FakeRadarr:
                 return self._send(200)
             case "PUT", ["movie", "editor"]:
                 for movie in self.movies:
+                    if movie["id"] in data["movieIds"] and "qualityProfileId" in data:
+                        movie["qualityProfileId"] = data["qualityProfileId"]
+                        continue
                     if movie["id"] in data["movieIds"]:
                         tags = set(movie["tags"])
                         tags = (
@@ -354,17 +357,26 @@ def test_4k_files_in_the_1080p_library_are_found_with_what_blocks_each(mixed) ->
     found = {f["title"]: f for f in fourk.found()["films"]}
     assert set(found) == {"Arrival", "Dune", "Troy"}  # The Odyssey is 1080p
     assert found["Dune"]["blocked"] == "" and found["Dune"]["quality"] == "Bluray-2160p"
-    assert found["Dune"]["size"] == 60 * 10**9
-    assert "profile 'Any' accepts 4K" in found["Arrival"]["blocked"]
+    assert found["Dune"]["size"] == 60 * 10**9 and found["Dune"]["profile_to"] == ""
+    # On a profile that accepts 4K: movable, and put on a 1080p one before the search.
+    assert found["Arrival"]["blocked"] == ""
+    assert found["Arrival"]["profile_to"] == "HD Bluray + WEB"
+
+
+def test_without_a_1080p_profile_a_film_on_any_waits(mixed) -> None:
+    fourk, hd, *_ = mixed
+    hd.profiles = [ANY]
+    found = {f["title"]: f for f in fourk.found()["films"]}
+    assert "no 1080p profile to move it to" in found["Arrival"]["blocked"]
 
 
 def test_a_4k_film_moves_to_radarr_4k_and_the_1080p_radarr_then_searches(mixed) -> None:
     fourk, hd, uhd, disk = mixed
-    result = fourk.move([1, 4])
+    result = fourk.move([1, 99])
     assert result["started"] == ["Dune"]
-    assert (
-        result["skipped"][0]["title"] == "Arrival" and "accepts 4K" in result["skipped"][0]["why"]
-    )
+    assert result["skipped"] == [
+        {"title": "99", "why": "its file is not 4K, or it is not in Radarr"}
+    ]
     [copy] = uhd.added
     assert copy["addOptions"] == {"searchForMovie": False}  # it has a file coming
     [command] = uhd.commands
@@ -416,3 +428,15 @@ def test_the_move_routes(mixed, scratch_layout: Layout) -> None:
     assert len(http.get("/api/fourk/found").json()["films"]) == 3
     assert http.post("/api/fourk/move", json={"tmdb_ids": [2]}).json()["started"] == ["Troy"]
     assert http.post("/api/fourk/move", json={"tmdb_ids": []}).status_code == 422
+
+
+def test_a_film_on_any_is_switched_to_1080p_only_after_its_4k_file_has_gone(mixed) -> None:
+    fourk, hd, _uhd, _ = mixed
+    arrival = next(m for m in hd.movies if m["tmdbId"] == 4)
+    assert fourk.move([4])["started"] == ["Arrival"]
+    fourk.finish_moves()
+    fourk.finish_moves()
+    assert arrival["qualityProfileId"] == ANY["id"]  # still Any while the 4K file is there
+    fourk.finish_moves()
+    assert arrival["qualityProfileId"] == HD_ONLY["id"]
+    assert [c["name"] for c in hd.commands] == ["RescanMovie", "MoviesSearch"]

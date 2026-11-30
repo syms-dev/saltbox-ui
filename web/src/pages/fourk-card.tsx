@@ -75,6 +75,9 @@ function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
           <p>
             Once a file has moved, your Radarr searches for a 1080p copy, which everyone else can play without
             converting. That is {films.length} download{films.length === 1 ? '' : 's'}.
+            {films.some((film) => film.profile_to !== '')
+              ? ' Films on a profile that accepts 4K are first put on a 1080p one, so they stay 1080p.'
+              : ''}
           </p>
         </>
       ),
@@ -127,6 +130,9 @@ function AlreadyInMovies({ folder }: { folder: string }): React.ReactNode {
                   {film.year ?? ''} · {film.quality} · {formatBytes(film.size)}
                 </span>
                 {film.blocked === '' ? null : <span className="small muted">Not yet: {film.blocked}.</span>}
+                {film.blocked === '' && film.profile_to !== '' ? (
+                  <span className="small muted">Then put on {film.profile_to}, so it stays 1080p.</span>
+                ) : null}
               </span>
               <button
                 className="small"

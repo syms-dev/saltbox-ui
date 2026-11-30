@@ -3,6 +3,17 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.3] — 2026-11-30
+
+### Changed
+
+- **4K films on a profile that accepts 4K can be moved too.** They used to wait
+  until you had put them on a 1080p profile yourself, which left your Radarr
+  holding a 4K file on a 1080p profile in between. Now the move puts the film
+  on a 1080p profile (HD Bluray + WEB when there is one) at the safe moment:
+  after its 4K file has gone and before the 1080p search. A film waits only
+  when your Radarr has no 1080p profile at all.
+
 ## [0.5.2] — 2026-11-30
 
 ### Added
