@@ -101,6 +101,25 @@ def plan(app: str, chosen: list[Profile], names: list[str]) -> dict[str, list[Pr
 TRASH_ID = re.compile(r"trash_id:\s*['\"]?([0-9a-f]{32})")
 
 
+def configured(text: str, app: str) -> list[str]:
+    """The instance names a recyclarr.yml lists under ``app`` (``radarr:`` then ``  radarr4k:``).
+
+    Read line by line: the file uses ``!secret`` tags a plain YAML reader refuses.
+    """
+    names: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            inside = line.split("#", 1)[0].strip() == f"{app}:"
+            continue
+        match = re.fullmatch(r" {2}([A-Za-z0-9_-]+):\s*(#.*)?", line)
+        if inside and match:
+            names.append(match.group(1))
+    return names
+
+
 def config_dir(layout: Layout) -> Path:
     return layout.appdata / CONTAINER
 
@@ -125,6 +144,16 @@ def status(
         },
         "profiles": {app: [asdict(p) for p in profiles] for app, profiles in PROFILES.items()},
         "instances": {app: [s.name for s in found.installed(app) if s.api_key] for app in PROFILES},
+        # Installed instances the saved config leaves out (one added since): saving again
+        # brings them in.
+        "missing": {
+            app: [
+                s.name
+                for s in found.installed(app)
+                if s.api_key and selected and s.name not in configured(text, app)
+            ]
+            for app in PROFILES
+        },
         # What each instance would get from the current selection.
         "plan": {
             app: {

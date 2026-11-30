@@ -643,7 +643,9 @@ export type RecyclarrStatus = {
   instances: Record<RecyclarrApp, string[]>;
   last_job: Job | null;
   managed: boolean;
-  /** Which of the saved profiles each instance gets (a 4K instance gets the 2160p ones). */
+  /** Installed instances the saved config leaves out (added since): saving brings them in. */
+  missing?: Record<RecyclarrApp, string[]>;
+  /** Which of the selected profiles each instance gets (a 4K instance gets the 2160p ones). */
   plan?: Record<RecyclarrApp, Record<string, string[]>>;
   profiles: Record<RecyclarrApp, RecyclarrProfile[]>;
   running: boolean;

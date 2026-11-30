@@ -3,6 +3,19 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.1] — 2026-11-30
+
+### Fixed
+
+- **A Radarr added after the quality profiles were saved got none.** Recyclarr's
+  config lists the instances there were when it was saved, and Save stayed off
+  until a tick changed, so Radarr 4K was never given its 4K profile. The
+  Quality profiles card now names an instance the saved config leaves out and
+  offers Save. Its per-instance line says "When saved", since that is what it
+  shows.
+- The 4K copies card says when new copies would get Radarr 4K's own profile, and
+  to save and sync Quality profiles for the TRaSH Guides 4K one.
+
 ## [0.5.0] — 2026-11-30
 
 4K copies: every film in 1080p, which plays everywhere without converting, and a

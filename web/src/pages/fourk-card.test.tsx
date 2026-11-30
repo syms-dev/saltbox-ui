@@ -124,6 +124,7 @@ describe('choosing films', () => {
     renderAt(<FourKCard />);
     const list = await screen.findByRole('list', { name: 'Films' });
     expect(screen.getByText(/profile UHD Bluray \+ WEB/)).toBeInTheDocument();
+    expect(screen.queryByText(/For the TRaSH Guides 4K profile/)).toBeNull();
     expect(list).toHaveTextContent('in 4K · 54.0 GiB');
     fireEvent.click(within(list).getByRole('button', { name: 'Add 4K' }));
     await waitFor(() =>
@@ -161,5 +162,13 @@ describe('choosing films', () => {
         expect.objectContaining({ body: JSON.stringify({ confirmed: true }) }),
       ),
     );
+  });
+});
+
+describe('the 4K profile', () => {
+  it('points at Quality profiles while Radarr 4K has only its own', async () => {
+    stubApi({ '/fourk': READY, '/fourk/films': { ...FILMS, profile: 'Ultra-HD' } });
+    renderAt(<FourKCard />);
+    expect(await screen.findByText(/For the TRaSH Guides 4K profile/)).toBeInTheDocument();
   });
 });

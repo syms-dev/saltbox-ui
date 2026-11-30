@@ -29,6 +29,9 @@ export function fourkStep(data: FourK): Step {
   return open > 0 ? 'connect' : 'ready';
 }
 
+/** Recyclarr's 2160p profiles for Radarr (see the Quality profiles card). */
+const TRASH_UHD = ['UHD Bluray + WEB', 'Remux + WEB 2160p'];
+
 /** Where a film's 4K copy stands, in a few words. */
 export function copyState(film: FourKFilm): string {
   if (film.copy === null) return film.marked ? '4K copy being added' : '';
@@ -109,6 +112,12 @@ function Films(): React.ReactNode {
         {data?.profile == null ? '' : ` (profile ${data.profile})`}, which searches for it. You can also tag a film{' '}
         <code>4k</code> in Radarr; that is picked up within 15 minutes.
       </p>
+      {data === undefined || data.profile === null || TRASH_UHD.includes(data.profile) ? null : (
+        <p className="note small">
+          New copies get Radarr 4K&apos;s own &quot;{data.profile}&quot; profile. For the TRaSH Guides 4K profile, save
+          and sync Quality profiles above first: Radarr 4K gets the 2160p ones.
+        </p>
+      )}
       {held === 0 ? null : (
         <div className="note warn row">
           <span className="small">

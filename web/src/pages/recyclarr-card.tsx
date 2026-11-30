@@ -33,7 +33,7 @@ export function InstancePlan({ plan }: { plan: Record<string, string[]> }): Reac
   if (names.length < 2) return null;
   return (
     <p className="muted small">
-      Saved:{' '}
+      When saved:{' '}
       {names.map((name) => `${name} gets ${plan[name]?.length ? plan[name].join(', ') : 'nothing yet'}`).join('; ')}. A
       4K instance gets the 2160p profiles, the others the rest.
     </p>
@@ -49,8 +49,11 @@ function Editor({ status }: { status: RecyclarrStatus }): React.ReactNode {
   const navigate = useNavigate();
   const saved = initialSelection(status);
   // With no config yet, the suggested defaults are unsaved too.
+  // An instance added since the last save (a 4K one) is not in the file until it is saved again.
+  const missing = (['sonarr', 'radarr'] as const).flatMap((app) => status.missing?.[app] ?? []);
   const dirty =
     !status.config_exists ||
+    missing.length > 0 ||
     (['sonarr', 'radarr'] as const).some((app) => [...selection[app]].sort().join() !== [...saved[app]].sort().join());
   const busy = (jobs.data?.busy ?? false) || sync.isPending;
   const nothing = selection.sonarr.length === 0 && selection.radarr.length === 0;
@@ -79,6 +82,13 @@ function Editor({ status }: { status: RecyclarrStatus }): React.ReactNode {
           Your recyclarr.yml was written by hand. Saving here replaces it and keeps the old one as a dated .bak copy.
         </p>
       ) : null}
+      {missing.length === 0 ? null : (
+        <p className="note warn small">
+          {missing.join(' and ')} {missing.length === 1 ? 'is' : 'are'} not in your saved profiles yet, so Recyclarr
+          leaves {missing.length === 1 ? 'it' : 'them'} alone. Save profiles, then sync, to bring{' '}
+          {missing.length === 1 ? 'it' : 'them'} in.
+        </p>
+      )}
       <div className={styles['apps']}>
         {(['sonarr', 'radarr'] as const).map((app) => (
           <fieldset className={styles['app']} key={app}>

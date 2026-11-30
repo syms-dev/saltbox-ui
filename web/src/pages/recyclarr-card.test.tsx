@@ -124,6 +124,30 @@ describe('InstancePlan', () => {
     const { container, rerender } = render(<InstancePlan plan={{ radarr: ['HD Bluray + WEB'] }} />);
     expect(container).toBeEmptyDOMElement();
     rerender(<InstancePlan plan={{ radarr: ['HD Bluray + WEB'], radarr4k: ['UHD Bluray + WEB'] }} />);
-    expect(container).toHaveTextContent('Saved: radarr gets HD Bluray + WEB; radarr4k gets UHD Bluray + WEB.');
+    expect(container).toHaveTextContent('When saved: radarr gets HD Bluray + WEB; radarr4k gets UHD Bluray + WEB.');
+  });
+});
+
+describe('an instance added since the profiles were saved', () => {
+  it('is named, and saving is offered without changing a tick', async () => {
+    stubApi(
+      routes({
+        '/recyclarr': {
+          ...STATUS,
+          instances: { radarr: ['radarr', 'radarr4k'], sonarr: ['sonarr'] },
+          missing: { radarr: ['radarr4k'], sonarr: [] },
+        },
+      }),
+    );
+    renderAt(<RecyclarrCard />);
+    expect(await screen.findByText(/radarr4k is not in your saved profiles yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save profiles' })).toBeEnabled();
+  });
+
+  it('leaves Save off when everything is in the saved file', async () => {
+    stubApi(routes({ '/recyclarr': { ...STATUS, missing: { radarr: [], sonarr: [] } } }));
+    renderAt(<RecyclarrCard />);
+    expect(await screen.findByRole('button', { name: 'Save profiles' })).toBeDisabled();
+    expect(screen.queryByText(/not in your saved profiles yet/)).toBeNull();
   });
 });

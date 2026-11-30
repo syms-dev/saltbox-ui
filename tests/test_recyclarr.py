@@ -281,3 +281,19 @@ def test_the_status_says_what_each_instance_gets(layout: Layout) -> None:
     assert recyclarr.status(layout, found(), {})["plan"]["radarr"] == {
         "radarr": ["HD Bluray + WEB", "UHD Bluray + WEB"]
     }
+
+
+def test_an_instance_added_after_the_profiles_were_saved_is_named(layout: Layout) -> None:
+    recyclarr.write_config(layout, found(), {"radarr": [HD_BLURAY], "sonarr": [WEB_1080]})
+    assert recyclarr.status(layout, with_4k(), {})["missing"] == {
+        "sonarr": [],
+        "radarr": ["radarr4k"],
+    }
+    recyclarr.write_config(layout, with_4k(), {"radarr": [HD_BLURAY], "sonarr": [WEB_1080]})
+    assert recyclarr.status(layout, with_4k(), {})["missing"] == {"sonarr": [], "radarr": []}
+    text = (layout.appdata / "recyclarr" / "recyclarr.yml").read_text()
+    assert recyclarr.configured(text, "radarr") == ["radarr", "radarr4k"]
+
+
+def test_nothing_is_missing_before_any_profiles_are_saved(layout: Layout) -> None:
+    assert recyclarr.status(layout, with_4k(), {})["missing"] == {"sonarr": [], "radarr": []}
