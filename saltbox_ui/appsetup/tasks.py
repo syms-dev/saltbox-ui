@@ -754,9 +754,17 @@ def prowlarr_flaresolverr_task(ctx: SetupContext, prowlarr: Service, solver: Ser
     return Task(f"{prowlarr.name}:flaresolverr", "Prowlarr", "FlareSolverr", check, apply)
 
 
-def plex_library_task(ctx: SetupContext, plex: Service, role: str) -> Task:
+def plex_library_task(
+    ctx: SetupContext, plex: Service, role: str, instance: Service | None = None
+) -> Task:
+    """A Plex library on a role's folder; for a 4K instance, "Movies 4K" on its own."""
     title_name, kind, agent, scanner = PLEX_LIBRARIES[role]
     folder = f"{MEDIA_ROOT}/{ROOT_FOLDERS[role]}"
+    task_id = f"{plex.name}:{role}"
+    if instance is not None:
+        title_name = f"{title_name} 4K"
+        folder = root_folder_for(instance) or folder
+        task_id = f"{plex.name}:{instance.name}"
     wanted_prefs = PLEX_LIBRARY_PREFS.get(kind, {})
 
     def sections() -> list[dict[str, Any]]:
@@ -822,7 +830,20 @@ def plex_library_task(ctx: SetupContext, plex: Service, role: str) -> Task:
             params.update({f"prefs[{k}]": plex_value(v) for k, v in changes.items()})
             client.request("PUT", f"/library/sections/{found.get('key')}", params=params)
 
-    return Task(f"{plex.name}:{role}", "Plex", f"{title_name} library", check, apply)
+    return Task(task_id, "Plex", f"{title_name} library", check, apply)
+
+
+def plex_sharing_task(plex: Service, instance: Service) -> Task:
+    """Who gets the 4K library is Plex's sharing, set per friend on plex.tv: a step to do."""
+    title = f"{PLEX_LIBRARIES[instance.role][0]} 4K"
+    return manual_task(
+        f"{plex.name}:{instance.name}:sharing",
+        "Plex",
+        f"Who sees {title}",
+        f"Share '{title}' only with people who watch on a 4K screen with a fast connection; "
+        "everyone else should get the 1080p library, which plays without converting. In Plex: "
+        "Settings, Manage Library Access, then each person's libraries.",
+    )
 
 
 def sab_blocker(ctx: SetupContext, sab: Service) -> tuple[str, str] | None:
@@ -1201,6 +1222,10 @@ def build_tasks(ctx: SetupContext) -> list[Task]:
         for role in ("radarr", "sonarr", "lidarr"):
             if found.installed(role):
                 tasks.append(plex_library_task(ctx, plex, role))
+            for arr in found.installed(role):
+                if arr.name == f"{role}{FOURK}" and role in ("radarr", "sonarr"):
+                    tasks.append(plex_library_task(ctx, plex, role, arr))
+                    tasks.append(plex_sharing_task(plex, arr))
     bazarr, seerr = found.first("bazarr"), found.first("seerr")
     if bazarr:
         tasks.append(bazarr_task(ctx, bazarr))

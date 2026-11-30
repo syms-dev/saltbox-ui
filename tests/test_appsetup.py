@@ -490,6 +490,23 @@ def test_the_4k_radarr_is_added_installed_and_connected_on_its_own(
     assert Inventory(scratch_layout.inventory).get("radarr_instances") == ["radarr", "radarr4k"]
 
 
+def test_plex_gets_a_separate_4k_library_and_a_sharing_step(box, scratch_layout: Layout) -> None:
+    setup, apps, net, _ = box
+    Inventory(scratch_layout.inventory).update({"radarr_instances": ["radarr", "radarr4k"]})
+    install(scratch_layout, "radarr4k")
+    (scratch_layout.appdata / "radarr4k" / "config.xml").write_text(
+        "<Config><ApiKey>r4k</ApiKey></Config>"
+    )
+    net.add("radarr4k", FakeArr("radarr", "r4k"))
+    tasks = by_id(setup.apply())
+    assert tasks["plex:radarr4k"].status == "done"
+    assert tasks["plex:radarr4k"].title == "Movies 4K library"
+    assert tasks["plex:radarr"].detail.endswith("uses /mnt/unionfs/Media/Movies")
+    assert tasks["plex:radarr4k"].detail == "'Movies 4K' uses /mnt/unionfs/Media/Movies-4K"
+    sharing = tasks["plex:radarr4k:sharing"]
+    assert sharing.status == "manual" and "Manage Library Access" in sharing.detail
+
+
 def test_the_4k_radarr_needs_radarr_first(scratch_layout: Layout, monkeypatch) -> None:
     from fastapi.testclient import TestClient
 
