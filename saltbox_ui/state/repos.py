@@ -43,15 +43,16 @@ def run_git(repo: Path, args: list[str]) -> tuple[int, str]:
 class RepoStatus:
     name: str
     path: str
-    title: str = ""
     branch: str = ""
-    # The branch the repository is on by default ("" when it can't be read).
-    default_branch: str = ""
     commit: str = ""
     remote_commit: str = ""
     source: str = ""
     status: str = "unknown"  # current | update | unknown
     detail: str = ""
+    # Added later, so last: existing callers pass the fields above by position.
+    title: str = ""
+    # The branch the repository is on by default ("" when it can't be read).
+    default_branch: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
