@@ -643,6 +643,8 @@ export type RecyclarrStatus = {
   instances: Record<RecyclarrApp, string[]>;
   last_job: Job | null;
   managed: boolean;
+  /** Which of the saved profiles each instance gets (a 4K instance gets the 2160p ones). */
+  plan?: Record<RecyclarrApp, Record<string, string[]>>;
   profiles: Record<RecyclarrApp, RecyclarrProfile[]>;
   running: boolean;
   selected: Record<RecyclarrApp, string[]>;

@@ -27,6 +27,19 @@ export function initialSelection(status: RecyclarrStatus): Record<RecyclarrApp, 
   return { radarr: pick('radarr'), sonarr: pick('sonarr') };
 }
 
+/** With more than one instance (a 4K one), which saved profiles each gets. */
+export function InstancePlan({ plan }: { plan: Record<string, string[]> }): React.ReactNode {
+  const names = Object.keys(plan);
+  if (names.length < 2) return null;
+  return (
+    <p className="muted small">
+      Saved:{' '}
+      {names.map((name) => `${name} gets ${plan[name]?.length ? plan[name].join(', ') : 'nothing yet'}`).join('; ')}. A
+      4K instance gets the 2160p profiles, the others the rest.
+    </p>
+  );
+}
+
 function Editor({ status }: { status: RecyclarrStatus }): React.ReactNode {
   const [selection, setSelection] = useState(() => initialSelection(status));
   const save = useSaveRecyclarr();
@@ -91,6 +104,7 @@ function Editor({ status }: { status: RecyclarrStatus }): React.ReactNode {
                 </span>
               </label>
             ))}
+            <InstancePlan plan={status.plan?.[app] ?? {}} />
           </fieldset>
         ))}
       </div>

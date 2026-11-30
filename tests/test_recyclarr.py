@@ -235,3 +235,49 @@ def test_usage_and_assign_routes(layout: Layout, monkeypatch: pytest.MonkeyPatch
         ).status_code
         == 502
     )
+
+
+def with_4k() -> Discovery:
+    data = found()
+    data.services["radarr"].append(
+        Service("radarr", "radarr4k", 7878, True, api_key="radarr4kkey0123456789")
+    )
+    return data
+
+
+def instance_block(config: str, name: str) -> str:
+    start = config.index(f"  {name}:\n")
+    rest = config[start + 1 :]
+    end = min(
+        (rest.index(m) for m in ("\n  radarr", "\n  sonarr", "\nsonarr:") if m in rest),
+        default=len(rest),
+    )
+    return rest[:end]
+
+
+def test_a_4k_instance_gets_the_2160p_profiles_and_the_first_the_rest(layout: Layout) -> None:
+    recyclarr.write_config(layout, with_4k(), {"radarr": [HD_BLURAY, UHD_BLURAY]})
+    config = (layout.appdata / "recyclarr" / "recyclarr.yml").read_text()
+    hd, uhd = instance_block(config, "radarr"), instance_block(config, "radarr4k")
+    assert HD_BLURAY in hd and UHD_BLURAY not in hd
+    assert UHD_BLURAY in uhd and HD_BLURAY not in uhd
+    assert "radarr4k_apikey" in (layout.appdata / "recyclarr" / "secrets.yml").read_text()
+
+
+def test_a_4k_instance_is_never_left_with_a_1080p_profile(layout: Layout) -> None:
+    recyclarr.write_config(layout, with_4k(), {"radarr": [HD_BLURAY]})
+    config = (layout.appdata / "recyclarr" / "recyclarr.yml").read_text()
+    assert f"- trash_id: {UHD_BLURAY}  # UHD Bluray + WEB" in instance_block(config, "radarr4k")
+
+
+def test_the_status_says_what_each_instance_gets(layout: Layout) -> None:
+    recyclarr.write_config(layout, with_4k(), {"radarr": [HD_BLURAY, UHD_BLURAY]})
+    status = recyclarr.status(layout, with_4k(), {})
+    assert status["plan"]["radarr"] == {
+        "radarr": ["HD Bluray + WEB"],
+        "radarr4k": ["UHD Bluray + WEB"],
+    }
+    # Without a 4K instance, every instance gets every chosen profile, as before.
+    assert recyclarr.status(layout, found(), {})["plan"]["radarr"] == {
+        "radarr": ["HD Bluray + WEB", "UHD Bluray + WEB"]
+    }

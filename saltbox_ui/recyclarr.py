@@ -33,6 +33,8 @@ class Profile:
     name: str
     summary: str
     default: bool = False
+    # A 2160p profile: for the 4K instance when there is one.
+    uhd: bool = False
 
 
 PROFILES: dict[str, list[Profile]] = {
@@ -47,6 +49,7 @@ PROFILES: dict[str, list[Profile]] = {
             "d1498e7d189fbe6c7110ceaabb7473e6",
             "WEB-2160p",
             "4K releases from streaming services, with HDR when there is one.",
+            uhd=True,
         ),
     ],
     "radarr": [
@@ -60,6 +63,7 @@ PROFILES: dict[str, list[Profile]] = {
             "64fb5f9858489bdac2af690e27c8f42f",
             "UHD Bluray + WEB",
             "4K Blu-ray encodes and streaming releases.",
+            uhd=True,
         ),
         Profile(
             "9ca12ea80aa55ef916e3751f4b874151",
@@ -70,10 +74,30 @@ PROFILES: dict[str, list[Profile]] = {
             "fd161a61e3ab826d3a22d53f935696dd",
             "Remux + WEB 2160p",
             "Untouched 4K remuxes; very large files (40-80 GB a film).",
+            uhd=True,
         ),
     ],
 }
 QUALITY_TYPE = {"sonarr": "series", "radarr": "movie"}
+FOURK_SUFFIX = "4k"
+
+
+def plan(app: str, chosen: list[Profile], names: list[str]) -> dict[str, list[Profile]]:
+    """Which instance gets which of the chosen profiles.
+
+    With a 4K instance (``radarr4k``), the 2160p profiles go to it and the others to
+    the rest; a 4K instance with no 2160p profile chosen gets the TRaSH Guides' 4K
+    default, so it is never left with a 1080p one. Without one, every instance gets
+    every chosen profile, as before.
+    """
+    fourk = [n for n in names if n == f"{app}{FOURK_SUFFIX}"]
+    if not fourk:
+        return {name: list(chosen) for name in names}
+    uhd = [p for p in chosen if p.uhd] or [p for p in PROFILES[app] if p.uhd][:1]
+    hd = [p for p in chosen if not p.uhd]
+    return {name: (uhd if name in fourk else hd) for name in names}
+
+
 TRASH_ID = re.compile(r"trash_id:\s*['\"]?([0-9a-f]{32})")
 
 
@@ -101,6 +125,18 @@ def status(
         },
         "profiles": {app: [asdict(p) for p in profiles] for app, profiles in PROFILES.items()},
         "instances": {app: [s.name for s in found.installed(app) if s.api_key] for app in PROFILES},
+        # What each instance would get from the current selection.
+        "plan": {
+            app: {
+                name: [p.name for p in chosen]
+                for name, chosen in plan(
+                    app,
+                    [p for p in PROFILES[app] if p.trash_id in selected],
+                    [s.name for s in found.installed(app) if s.api_key],
+                ).items()
+            }
+            for app in PROFILES
+        },
     }
 
 
@@ -131,11 +167,14 @@ def write_config(
     ]
     secrets = [f"{MARKER}: addresses and API keys for recyclarr.yml."]
     for app in PROFILES:
-        profiles, services = chosen.get(app) or [], instances[app]
-        if not profiles or not services:
+        services = instances[app]
+        per_instance = plan(app, chosen.get(app) or [], [s.name for s in services])
+        services = [s for s in services if per_instance.get(s.name)]
+        if not chosen.get(app) or not services:
             continue
         lines.append(f"{app}:")
         for service in services:
+            profiles = per_instance[service.name]
             lines += [
                 f"  {service.name}:",
                 f"    base_url: !secret {service.name}_url",

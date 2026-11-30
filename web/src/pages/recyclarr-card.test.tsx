@@ -1,9 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProfileUse, RecyclarrStatus } from '../api/types';
 import { renderAt, stubApi } from '../test-utils';
-import { RecyclarrCard, profileLine } from './recyclarr-card';
+import { InstancePlan, RecyclarrCard, profileLine } from './recyclarr-card';
 
 const WEB = { default: true, name: 'WEB-1080p', summary: '1080p from streaming services.', trash_id: 'aaa' };
 const HD = { default: true, name: 'HD Bluray + WEB', summary: '1080p Blu-ray and streaming.', trash_id: 'bbb' };
@@ -116,5 +116,14 @@ describe('profile use', () => {
     renderAt(<RecyclarrCard />);
     const card = await screen.findByRole('region', { name: 'Quality profiles' });
     await waitFor(() => expect(card).toHaveTextContent('Radarr did not answer: radarr: 503'));
+  });
+});
+
+describe('InstancePlan', () => {
+  it('says which profiles each instance gets, only when there are several', () => {
+    const { container, rerender } = render(<InstancePlan plan={{ radarr: ['HD Bluray + WEB'] }} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<InstancePlan plan={{ radarr: ['HD Bluray + WEB'], radarr4k: ['UHD Bluray + WEB'] }} />);
+    expect(container).toHaveTextContent('Saved: radarr gets HD Bluray + WEB; radarr4k gets UHD Bluray + WEB.');
   });
 });
