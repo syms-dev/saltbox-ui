@@ -1,9 +1,19 @@
-import { LoaderCircle, MonitorPlay } from 'lucide-react';
+import { LoaderCircle, MonitorPlay, Search } from 'lucide-react';
+import { useDeferredValue, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { useConnectFourK, useFourK, useJobs, useSetupFourK } from '../api/queries';
-import type { FourK } from '../api/types';
+import {
+  useConnectFourK,
+  useFourK,
+  useFourKFilms,
+  useJobs,
+  useMarkFourK,
+  useSetupFourK,
+  useSyncFourK,
+} from '../api/queries';
+import type { FourK, FourKFilm, FourKSyncResult, SetupTask } from '../api/types';
 import { useConfirm, useToast } from '../components/feedback';
+import { formatBytes } from '../format';
 import { ICONS, LABELS } from './connect-page';
 import connect from './connect-page.module.css';
 import styles from './recyclarr-card.module.css';
@@ -17,6 +27,170 @@ export function fourkStep(data: FourK): Step {
   if (!data.running || data.connect === null) return 'starting';
   const open = (data.connect.summary.todo ?? 0) + (data.connect.summary.error ?? 0);
   return open > 0 ? 'connect' : 'ready';
+}
+
+/** Where a film's 4K copy stands, in a few words. */
+export function copyState(film: FourKFilm): string {
+  if (film.copy === null) return film.marked ? '4K copy being added' : '';
+  if (film.copy.has_file) return `in 4K · ${formatBytes(film.copy.size)}`;
+  return film.copy.ours ? '4K: searching' : '4K: wanted (added another way)';
+}
+
+/** What a sync did, for a toast. */
+export function syncSummary(result: FourKSyncResult): string {
+  const parts = [
+    result.added.length > 0 ? `added ${result.added.join(', ')}` : '',
+    result.removed.length > 0 ? `removed ${result.removed.join(', ')}` : '',
+    ...result.errors,
+  ].filter((part) => part !== '');
+  return parts.length === 0 ? 'Nothing to change.' : `${parts.join('; ')}.`;
+}
+
+/** The library, searchable: mark a film for 4K, or take its 4K copy away. */
+function Films(): React.ReactNode {
+  const [query, setQuery] = useState('');
+  const deferred = useDeferredValue(query.trim());
+  const films = useFourKFilms(deferred, true);
+  const mark = useMarkFourK();
+  const sync = useSyncFourK();
+  const confirm = useConfirm();
+  const toast = useToast();
+
+  function done(title: string): (result: FourKSyncResult) => void {
+    return (result) => toast({ body: syncSummary(result), title, tone: result.errors.length > 0 ? 'danger' : 'ok' });
+  }
+
+  function failed(error: Error): void {
+    toast({ body: error.message, title: 'Nothing was changed', tone: 'danger' });
+  }
+
+  async function toggle(film: FourKFilm): Promise<void> {
+    if (film.marked && film.copy?.ours === true) {
+      const ok = await confirm({
+        body: (
+          <p>
+            Deletes the 4K copy{film.copy.has_file ? ` and its files (${formatBytes(film.copy.size)})` : ''} from Radarr
+            4K. The 1080p copy stays.
+          </p>
+        ),
+        confirmLabel: 'Remove 4K',
+        title: `Remove the 4K copy of ${film.title}?`,
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
+    mark.mutate(
+      { marked: !film.marked, tmdbId: film.tmdb_id },
+      { onError: failed, onSuccess: done(film.marked ? `${film.title}: 4K removed` : `${film.title}: 4K added`) },
+    );
+  }
+
+  async function removeHeld(count: number): Promise<void> {
+    const ok = await confirm({
+      body: (
+        <p>
+          {count} films lost their 4K mark at once, so their copies were held back. This deletes those 4K copies and
+          their files; the 1080p copies stay.
+        </p>
+      ),
+      confirmLabel: 'Remove them',
+      title: `Remove ${count} 4K copies?`,
+      tone: 'danger',
+    });
+    if (ok) sync.mutate(true, { onError: failed, onSuccess: done('4K copies removed') });
+  }
+
+  const data = films.data;
+  const held = data?.held.length ?? 0;
+  return (
+    <div className="stack-sm">
+      <p className="small">
+        <strong>Step 3.</strong> Choose the films you want in 4K. Each gets a copy in Radarr 4K
+        {data?.profile == null ? '' : ` (profile ${data.profile})`}, which searches for it. You can also tag a film{' '}
+        <code>4k</code> in Radarr; that is picked up within 15 minutes.
+      </p>
+      {held === 0 ? null : (
+        <div className="note warn row">
+          <span className="small">
+            {held} films lost their 4K mark at once, so their 4K copies were kept until you confirm.
+          </span>
+          <span className="spacer" />
+          <button
+            className="small danger"
+            disabled={sync.isPending}
+            onClick={() => void removeHeld(held)}
+            type="button"
+          >
+            Remove them
+          </button>
+        </div>
+      )}
+      <label className="row">
+        <Search aria-hidden="true" size={16} />
+        <span className="visually-hidden">Search your films</span>
+        <input
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search your films"
+          type="search"
+          value={query}
+        />
+      </label>
+      {data === undefined ? (
+        <p className="muted small">
+          {films.isError ? `Could not read Radarr: ${films.error.message}` : 'Reading your films…'}
+        </p>
+      ) : (
+        <>
+          {data.marked === null ? null : (
+            <p className="muted small">
+              {data.marked} film{data.marked === 1 ? '' : 's'} marked for 4K.
+            </p>
+          )}
+          <ul aria-label="Films" className={styles['films']}>
+            {data.films.map((film) => (
+              <li key={film.tmdb_id}>
+                <span className={styles['filmName']}>
+                  <strong>{film.title}</strong> <span className="muted">{film.year ?? ''}</span>
+                  {copyState(film) === '' ? null : <span className="small muted">{copyState(film)}</span>}
+                </span>
+                <button
+                  aria-pressed={film.marked}
+                  className={`small ${film.marked ? '' : 'primary'}`}
+                  disabled={mark.isPending}
+                  onClick={() => void toggle(film)}
+                  type="button"
+                >
+                  {film.marked ? 'Remove 4K' : 'Add 4K'}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {data.more > 0 ? <p className="muted small">and {data.more} more: search to narrow it down.</p> : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The 4K Radarr's steps from Connect apps, each with where it stands. */
+function Connections({ tasks }: { tasks: SetupTask[] }): React.ReactNode {
+  return (
+    <ul aria-label="Radarr 4K connections" className={connect['tasks']}>
+      {tasks.map((task) => (
+        <li className={connect[task.status]} key={task.id}>
+          <span className={connect['icon']} title={LABELS[task.status]}>
+            {ICONS[task.status]}
+          </span>
+          <span className={connect['task']}>
+            <span className={connect['taskTitle']}>
+              {task.app}: {task.title}
+            </span>
+            {task.detail === '' ? null : <span className={connect['detail']}>{task.detail}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** 4K copies, step by step. This step: a second Radarr for 4K, connected like the first. */
@@ -120,21 +294,15 @@ export function FourKCard(): React.ReactNode {
               </button>
             ) : null}
           </div>
-          <ul aria-label="Radarr 4K connections" className={connect['tasks']}>
-            {(data.connect?.tasks ?? []).map((task) => (
-              <li className={connect[task.status]} key={task.id}>
-                <span className={connect['icon']} title={LABELS[task.status]}>
-                  {ICONS[task.status]}
-                </span>
-                <span className={connect['task']}>
-                  <span className={connect['taskTitle']}>
-                    {task.app}: {task.title}
-                  </span>
-                  {task.detail === '' ? null : <span className={connect['detail']}>{task.detail}</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {step === 'ready' ? (
+            <details className="small">
+              <summary>Its connections</summary>
+              <Connections tasks={data.connect?.tasks ?? []} />
+            </details>
+          ) : (
+            <Connections tasks={data.connect?.tasks ?? []} />
+          )}
+          {step === 'ready' ? <Films /> : null}
         </>
       )}
     </section>

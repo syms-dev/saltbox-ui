@@ -141,6 +141,17 @@ the ratio and time limits that stop them, which is what lets Sonarr and
 Radarr remove them. The steps you have to do by hand in Bazarr and Seerr are
 checked from those apps' settings files.
 
+4K copies, also on Library, keep every film in 1080p (which plays everywhere
+without converting) and add a 4K copy only of the films you choose. It sets up
+a second Radarr (`radarr4k`, keeping its films in `Movies-4K`) and connects it
+like the first. A film is marked with the `4k` tag in the first Radarr, from
+the page or in Radarr itself; marked films get a 4K copy that Radarr 4K
+searches for. Unmarking a film deletes its 4K copy and files after asking,
+and never the 1080p one. Only copies this page added are ever removed, so a 4K
+film added another way (a 4K request, by hand) stays. Nothing is removed if
+the `4k` tag disappears from Radarr altogether, and a scheduled sync that
+would remove more than three copies at once waits for you to confirm.
+
 Config is the YAML files `sb` reads, with the same validation as
 `sb validate-config`.
 

@@ -255,6 +255,12 @@ class AutomationService:
                 doctor.tick()  # runs the checks itself every quarter of an hour
             except Exception:
                 log.exception("doctor checks failed")
+        fourk = getattr(self.svc, "fourk", None)
+        if fourk is not None:
+            try:
+                fourk.tick()  # 4K copies of the films marked in Radarr itself
+            except Exception:
+                log.exception("4K sync failed")
 
     def _containers(self) -> list[dict[str, Any]] | None:
         try:

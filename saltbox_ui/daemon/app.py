@@ -24,8 +24,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from .. import __version__, safefs, selfupdate
+from ..appsetup.tasks import MEDIA_ROOT
 from ..catalog import Catalog
 from ..config import ConfigService, Inventory
+from ..fourk import INSTANCE as FOURK_INSTANCE
+from ..fourk import FourK
 from ..layout import Layout
 from ..releasenotes import ReleaseNotes
 from ..runner import SbRunner
@@ -102,6 +105,7 @@ class Services:
     automation: AutomationService = field(init=False)
     dismissals: Dismissals = field(init=False)
     doctor: DoctorService = field(init=False)
+    fourk: FourK = field(init=False)
 
     def __post_init__(self) -> None:
         self.config = ConfigService(self.layout)
@@ -119,6 +123,9 @@ class Services:
         self.jobs.on_finish.append(lambda job: self.automation.on_job_finished(job))
         self.dismissals = Dismissals(self.layout.state_dir / "dismissed.json")
         self.doctor = DoctorService(self, probe=self.doctor_probe)
+        self.fourk = FourK(
+            self.layout.state_dir / "fourk.json", self._fourk_clients, f"{MEDIA_ROOT}/Movies-4K"
+        )
         # A job can fix (or cause) what the Doctor found: check again on the next read.
         self.jobs.on_finish.append(lambda job: self.doctor.forget())
         # What this process loaded, to tell after an update whether a restart is due.
@@ -131,6 +138,21 @@ class Services:
                 self.__dict__.pop("_recyclarr_usage", None) if job.kind == "recyclarr" else None
             )
         )
+
+    def _fourk_clients(self) -> Any:
+        """The 1080p and 4K Radarr's API clients, or None until both are set up."""
+        if not (self.layout.appdata / FOURK_INSTANCE).is_dir():
+            return None
+        from ..appsetup import AppSetup
+        from ..appsetup.discover import arr_client
+
+        setup = (self.app_setup_factory or AppSetup)(self.layout)
+        by_name = {s.name: s for s in setup.discover().installed("radarr")}
+        hd, uhd = by_name.get("radarr"), by_name.get(FOURK_INSTANCE)
+        if hd is None or uhd is None or not hd.api_key or not uhd.api_key:
+            return None
+        transport = getattr(setup, "transport", None)
+        return arr_client(hd, transport), arr_client(uhd, transport)
 
     def _after_install(self, job: Any) -> None:
         invalidate_containers()  # any job can have recreated, removed or restarted containers

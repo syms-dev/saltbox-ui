@@ -1695,6 +1695,50 @@ def fourk_setup(request: Request) -> dict[str, Any]:
     return _job_view(svc, job)
 
 
+def _fourk_call(svc, action: Any) -> dict[str, Any]:
+    from ..appsetup.http import SetupError
+    from ..fourk import FourKError
+
+    try:
+        return action()
+    except FourKError as error:
+        raise HTTPException(409, str(error)) from error
+    except SetupError as error:
+        raise HTTPException(502, _redactor(svc)(str(error))) from error
+
+
+@router.get("/fourk/films")
+def fourk_films(request: Request, q: str = "") -> dict[str, Any]:
+    """Films in the 1080p Radarr (matching ``q``), marked ones first, with their 4K copy."""
+    svc = services(request)
+    return _fourk_call(svc, lambda: svc.fourk.films(q[:100]))
+
+
+class FourKMark(BaseModel):
+    tmdb_id: int = Field(gt=0)
+    marked: bool
+
+
+@router.post("/fourk/mark")
+def fourk_mark(request: Request, body: FourKMark) -> dict[str, Any]:
+    """Mark a film for 4K (a copy is added and searched for), or unmark it (the copy and
+    its files are removed; the 1080p film is not touched)."""
+    svc = services(request)
+    return _fourk_call(svc, lambda: svc.fourk.mark(body.tmdb_id, body.marked))
+
+
+class FourKSync(BaseModel):
+    # Remove every copy whose film was unmarked, however many (the scheduled sync holds
+    # more than a few until someone confirms).
+    confirmed: bool = False
+
+
+@router.post("/fourk/sync")
+def fourk_sync(request: Request, body: FourKSync) -> dict[str, Any]:
+    svc = services(request)
+    return _fourk_call(svc, lambda: svc.fourk.sync(confirmed=body.confirmed))
+
+
 @router.post("/fourk/connect")
 def fourk_connect(request: Request) -> dict[str, Any]:
     """Connect the 4K Radarr: its folder, download clients, Prowlarr, Autoscan, settings."""

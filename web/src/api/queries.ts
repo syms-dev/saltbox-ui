@@ -36,6 +36,8 @@ import type {
   SelfStatus,
   Doctor,
   FourK,
+  FourKFilms,
+  FourKSyncResult,
   DoctorFixResult,
   DriveHealth,
   ExplainStatus,
@@ -443,6 +445,36 @@ export function useConnectFourK(): UseMutationResult<SetupResponse, Error, void>
   return useMutation({
     mutationFn: () => apiPost<SetupResponse>(API_ROUTES.FOURK_CONNECT),
     onSettled: () => void client.invalidateQueries({ queryKey: ['fourk'] }),
+  });
+}
+
+/** Films in the 1080p Radarr matching `query`, marked ones first, with their 4K copy. */
+export function useFourKFilms(query: string, enabled: boolean): UseQueryResult<FourKFilms> {
+  return useQuery({
+    enabled,
+    placeholderData: (previous) => previous,
+    queryFn: ({ signal }) =>
+      apiFetch<FourKFilms>(`${API_ROUTES.FOURK_FILMS}?q=${encodeURIComponent(query)}`, { signal }),
+    queryKey: ['fourk-films', query],
+    staleTime: 30_000,
+  });
+}
+
+/** Mark a film for 4K (its copy is added and searched for) or unmark it (the copy goes). */
+export function useMarkFourK(): UseMutationResult<FourKSyncResult, Error, { marked: boolean; tmdbId: number }> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ marked, tmdbId }) => apiPost<FourKSyncResult>(API_ROUTES.FOURK_MARK, { marked, tmdb_id: tmdbId }),
+    onSettled: () => void client.invalidateQueries({ queryKey: ['fourk-films'] }),
+  });
+}
+
+/** Sync now; `confirmed` removes copies a scheduled sync held back. */
+export function useSyncFourK(): UseMutationResult<FourKSyncResult, Error, boolean> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (confirmed) => apiPost<FourKSyncResult>(API_ROUTES.FOURK_SYNC, { confirmed }),
+    onSettled: () => void client.invalidateQueries({ queryKey: ['fourk-films'] }),
   });
 }
 

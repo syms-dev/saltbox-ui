@@ -455,6 +455,29 @@ export type SetupTask = { app: string; detail: string; id: string; status: Setup
 
 export type SetupResponse = { summary: Partial<Record<SetupStatus, number>>; tasks: SetupTask[] };
 
+export type FourKFilm = {
+  /** The film's copy in the 4K Radarr; `ours` when this app added it (only those are removed). */
+  copy: { has_file: boolean; ours: boolean; size: number } | null;
+  marked: boolean;
+  title: string;
+  tmdb_id: number;
+  year: number | null;
+};
+
+export type FourKFilms = {
+  films: FourKFilm[];
+  /** Films whose 4K copy a scheduled sync is holding back from removing, until confirmed. */
+  held: number[];
+  /** How many films are marked, over the whole library (null for a search). */
+  marked: number | null;
+  /** Matching films beyond the ones listed. */
+  more: number;
+  /** The 4K Radarr's quality profile new copies get. */
+  profile: string | null;
+};
+
+export type FourKSyncResult = { added: string[]; errors: string[]; held: string[]; removed: string[] };
+
 /** The 4K library: a second Radarr (`radarr4k`) and whether it is connected. */
 export type FourK = {
   /** Connect apps' steps for the 4K Radarr alone, once it runs. */
