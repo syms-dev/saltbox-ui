@@ -305,6 +305,10 @@ export type UpdatesSummary = {
 /** A Saltbox checkout (saltbox, sandbox, saltbox_mod) compared with the branch it tracks. */
 export type RepoStatus = {
   branch: string;
+  /** The repository's default branch; "" when it could not be read. */
+  default_branch?: string;
+  /** What the checkout is ("Saltbox", "Sandbox (community apps)"). */
+  title?: string;
   commit: string;
   detail: string;
   name: string;
@@ -569,6 +573,9 @@ export type PlexSession = {
   hw?: '' | 'cpu' | 'gpu';
   hw_decode?: string;
   hw_encode?: string;
+  /** Why Plex converts the stream, when it does, and what to try. */
+  reason?: string;
+  advice?: string;
 };
 
 export type UpcomingItem = {

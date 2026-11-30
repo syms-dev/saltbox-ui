@@ -22,6 +22,12 @@ from .. import gitsafe
 GitRunner = Callable[[Path, list[str]], tuple[int, str]]
 
 CREDENTIALS_RE = re.compile(r"(?<=://)[^/@]+@")
+# What each checkout is, by its folder's name.
+TITLES = {
+    "saltbox": "Saltbox",
+    "sandbox": "Sandbox (community apps)",
+    "saltbox_mod": "Saltbox mod (your own roles)",
+}
 
 
 def run_git(repo: Path, args: list[str]) -> tuple[int, str]:
@@ -37,7 +43,10 @@ def run_git(repo: Path, args: list[str]) -> tuple[int, str]:
 class RepoStatus:
     name: str
     path: str
+    title: str = ""
     branch: str = ""
+    # The branch the repository is on by default ("" when it can't be read).
+    default_branch: str = ""
     commit: str = ""
     remote_commit: str = ""
     source: str = ""
@@ -52,7 +61,7 @@ def check_repo(path: Path, run: GitRunner = run_git) -> RepoStatus | None:
     """Status of one checkout, or ``None`` when ``path`` is not a git checkout."""
     if not (path / ".git").exists():
         return None
-    status = RepoStatus(name=path.name, path=str(path))
+    status = RepoStatus(name=path.name, path=str(path), title=TITLES.get(path.name, path.name))
     code, head = run(path, ["rev-parse", "HEAD"])
     if code != 0:
         status.detail = f"cannot read HEAD: {head}"
@@ -67,6 +76,7 @@ def check_repo(path: Path, run: GitRunner = run_git) -> RepoStatus | None:
     merge = _config(path, run, f"branch.{branch}.merge") or f"refs/heads/{branch}"
     code, url = run(path, ["remote", "get-url", remote])
     status.source = CREDENTIALS_RE.sub("", url) if code == 0 else remote
+    status.default_branch = _default_branch(path, run, remote)
     code, out = run(path, ["ls-remote", "--exit-code", remote, merge])
     if code != 0 or not out:
         status.detail = f"cannot read {merge.removeprefix('refs/heads/')} from {status.source}"
@@ -87,6 +97,19 @@ def check_repo(path: Path, run: GitRunner = run_git) -> RepoStatus | None:
 
 def check_repos(paths: Iterable[Path], run: GitRunner = run_git) -> list[RepoStatus]:
     return [status for path in paths if (status := check_repo(path, run)) is not None]
+
+
+def _default_branch(path: Path, run: GitRunner, remote: str) -> str:
+    """The remote's default branch: from the clone's own record, else asked of the remote."""
+    code, ref = run(path, ["symbolic-ref", "--short", "-q", f"refs/remotes/{remote}/HEAD"])
+    if code == 0 and ref.startswith(f"{remote}/"):
+        return ref.removeprefix(f"{remote}/")
+    code, out = run(path, ["ls-remote", "--symref", remote, "HEAD"])
+    for line in out.splitlines() if code == 0 else []:
+        target, _, name = line.removeprefix("ref:").strip().partition("\t")
+        if line.startswith("ref:") and name == "HEAD" and target.startswith("refs/heads/"):
+            return target.removeprefix("refs/heads/")
+    return ""
 
 
 def _config(path: Path, run: GitRunner, key: str) -> str:

@@ -520,7 +520,7 @@ test.describe('activity', () => {
 
   test('sb update shows its announcements and waits to be told about migrations', async ({ page }) => {
     await page.goto('/updates');
-    await expect(page.getByText(/saltbox: master at \w{7} → \w{7}/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/^Saltbox at \w{7} → \w{7}$/)).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Run sb update' }).click();
     expect(await confirm(page, 'Update Saltbox?', 'Run sb update')).toContain('waits for you');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('sb update --verbose --keep-branch');

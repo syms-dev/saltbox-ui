@@ -39,3 +39,37 @@ describe('Coming up', () => {
     expect(await screen.findByText('Nothing monitored airs or releases this week.')).toBeInTheDocument();
   });
 });
+
+describe('Now playing', () => {
+  it('says where a stream is converted, and why', async () => {
+    stubApi({});
+    renderAt(
+      <MediaRow
+        media={{
+          checked_at: 1,
+          plex: {
+            available: true,
+            sessions: [
+              {
+                advice: 'Turn subtitles off, or choose a text (SRT) subtitle.',
+                hw: 'cpu',
+                player: 'Frame TV',
+                progress: 10,
+                reason: 'Subtitles are burned into the picture',
+                state: 'playing',
+                subtitle: '2004',
+                title: 'Troy',
+                transcoding: true,
+                type: 'movie',
+                user: 'brother',
+              },
+            ],
+          } as unknown as NonNullable<MediaSnapshot['plex']>,
+        }}
+      />,
+    );
+    expect(await screen.findByText(/brother on Frame TV · converting on the CPU/)).toBeInTheDocument();
+    expect(screen.getByText('Subtitles are burned into the picture')).toBeInTheDocument();
+    expect(screen.getByText('Turn subtitles off, or choose a text (SRT) subtitle.')).toBeInTheDocument();
+  });
+});

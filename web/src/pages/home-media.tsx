@@ -215,6 +215,12 @@ function PlayingCard({ plex }: { plex: NonNullable<MediaSnapshot['plex']> }): Re
                 {session.state === 'paused' ? ' · paused' : ''}
                 {converting(session)}
               </span>
+              {(session.reason ?? '') === '' ? null : (
+                <details className="small">
+                  <summary>{session.reason}</summary>
+                  <span className="muted">{session.advice}</span>
+                </details>
+              )}
               <Bar percent={session.progress} />
             </li>
           ))}

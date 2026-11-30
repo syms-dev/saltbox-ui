@@ -24,9 +24,22 @@ afterEach(() => {
 });
 
 describe('repoLine', () => {
-  it('shows the branch, the local commit and the newer remote one', () => {
-    expect(repoLine(repo())).toBe('saltbox: feature/web-ui at 4153c10 → 9a8b7c6');
-    expect(repoLine(repo({ branch: 'master', name: 'sandbox', status: 'current' }))).toBe('sandbox: master at 4153c10');
+  it('names the checkout, its commit and the newer remote one, and an unusual branch', () => {
+    expect(repoLine(repo())).toBe('saltbox at 4153c10 (branch feature/web-ui) → 9a8b7c6');
+    expect(
+      repoLine(
+        repo({
+          branch: 'master',
+          default_branch: 'master',
+          name: 'sandbox',
+          status: 'current',
+          title: 'Sandbox (community apps)',
+        }),
+      ),
+    ).toBe('Sandbox (community apps) at 4153c10');
+    expect(repoLine(repo({ branch: 'develop', default_branch: 'master', title: 'Saltbox' }))).toBe(
+      'Saltbox at 4153c10 (branch develop) → 9a8b7c6',
+    );
   });
 });
 
@@ -47,7 +60,7 @@ describe('SaltboxUpdates', () => {
       },
     });
     renderAt(<SaltboxUpdates />);
-    expect(await screen.findByText(/saltbox: feature\/web-ui at 4153c10 → 9a8b7c6/)).toBeInTheDocument();
+    expect(await screen.findByText(/saltbox at 4153c10 \(branch feature\/web-ui\) → 9a8b7c6/)).toBeInTheDocument();
     expect(screen.getByText('cannot read master')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run sb update' }));
     const dialog = await screen.findByRole('dialog', { name: 'Update Saltbox?' });

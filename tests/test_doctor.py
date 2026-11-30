@@ -593,6 +593,34 @@ def test_plex_sessions_say_whether_the_gpu_converts() -> None:
     assert _conversion({})["video_decision"] == ""
 
 
+@pytest.mark.parametrize(
+    ("session", "reason"),
+    [
+        (
+            {"videoDecision": "transcode", "subtitleDecision": "burn", "sourceVideoCodec": "hevc"},
+            "Subtitles are burned into the picture",
+        ),
+        (
+            {"videoDecision": "transcode", "sourceVideoCodec": "hevc", "videoCodec": "h264"},
+            "HEVC is converted to H.264",
+        ),
+        (
+            {"videoDecision": "transcode", "sourceVideoCodec": "h264", "videoCodec": "h264"},
+            "The video is converted at a lower quality",
+        ),
+        (
+            {"videoDecision": "copy", "audioDecision": "transcode", "sourceAudioCodec": "truehd"},
+            "Only the sound is converted",
+        ),
+        ({"videoDecision": "directplay", "audioDecision": "directplay"}, ""),
+    ],
+)
+def test_now_playing_says_why_a_stream_is_converted(session: dict, reason: str) -> None:
+    found = _conversion(session)
+    assert found["reason"] == reason
+    assert bool(found["advice"]) == bool(reason)
+
+
 # -- the service ----------------------------------------------------------------------------------
 class Clock:
     def __init__(self) -> None:

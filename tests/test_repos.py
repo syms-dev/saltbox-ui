@@ -57,6 +57,19 @@ def test_current_checkout(checkouts) -> None:
     assert status.commit == status.remote_commit
 
 
+def test_each_checkout_says_what_it_is_and_its_default_branch(checkouts, tmp_path: Path) -> None:
+    upstream, box, _ = checkouts
+    status = check_repo(box)
+    assert status is not None
+    assert (status.title, status.default_branch) == ("Saltbox", "main")
+    # Without the clone's record of it, the remote is asked.
+    git(box, "remote", "set-head", "origin", "-d")
+    assert check_repo(box).default_branch == "main"  # type: ignore[union-attr]
+    sandbox = tmp_path / "sandbox"
+    git(tmp_path, "clone", "-q", str(upstream), str(sandbox))
+    assert check_repo(sandbox).title == "Sandbox (community apps)"  # type: ignore[union-attr]
+
+
 def test_upstream_moved_on(checkouts) -> None:
     _, box, seed = checkouts
     new = commit(seed, "b")

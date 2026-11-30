@@ -4,11 +4,15 @@ import type { RepoStatus } from '../api/types';
 import { UpdateBadge } from './app-links';
 import styles from './saltbox-updates.module.css';
 
-/** "saltbox: main at abc1234", with the remote commit when it differs. */
+/**
+ * "Saltbox at abc1234", with the newer remote commit when there is one. The branch is
+ * named only when it is not the repository's default (or the default is unknown).
+ */
 export function repoLine(repo: RepoStatus): string {
-  if (repo.branch === '') return `${repo.name} at ${repo.commit}`;
+  const name = (repo.title ?? '') === '' ? repo.name : (repo.title ?? repo.name);
+  const unusual = repo.branch !== '' && repo.branch !== (repo.default_branch ?? '');
   const remote = repo.status === 'update' && repo.remote_commit !== '' ? ` → ${repo.remote_commit}` : '';
-  return `${repo.name}: ${repo.branch} at ${repo.commit}${remote}`;
+  return `${name} at ${repo.commit}${unusual ? ` (branch ${repo.branch})` : ''}${remote}`;
 }
 
 /** Whether the Saltbox checkouts are behind their branches, and a button that runs `sb update`. */

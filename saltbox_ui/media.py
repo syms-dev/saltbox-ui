@@ -222,7 +222,10 @@ def _conversion(transcode: dict[str, Any]) -> dict[str, Any]:
     hw = ""
     if video == "transcode":
         hw = "gpu" if decode or encode else "cpu"
+    reason, advice = _why(transcode, video)
     return {
+        "reason": reason,
+        "advice": advice,
         "video_decision": video,
         "audio_decision": str(transcode.get("audioDecision", "") or ""),
         "subtitle_decision": str(transcode.get("subtitleDecision", "") or ""),
@@ -232,6 +235,50 @@ def _conversion(transcode: dict[str, Any]) -> dict[str, Any]:
         "hw_encode": encode,
         "hw": hw,
     }
+
+
+CODEC_NAMES = {"hevc": "HEVC", "h264": "H.264", "av1": "AV1", "vp9": "VP9", "mpeg2video": "MPEG-2"}
+
+
+def _codec(name: str) -> str:
+    return CODEC_NAMES.get(name.lower(), name.upper()) if name else "?"
+
+
+def _why(transcode: dict[str, Any], video: str) -> tuple[str, str]:
+    """Why Plex converts a stream, as far as its decisions show, and what to try.
+
+    Only what the session says is used: the subtitle, video and audio decisions and
+    the codecs in and out. Where they allow more than one cause, all are named.
+    """
+    audio = str(transcode.get("audioDecision", "") or "")
+    subtitles = str(transcode.get("subtitleDecision", "") or "")
+    source = str(transcode.get("sourceVideoCodec", "") or "")
+    target = str(transcode.get("videoCodec", "") or "")
+    if video == "transcode" and subtitles == "burn":
+        return (
+            "Subtitles are burned into the picture",
+            "Picture subtitles (PGS, VobSub) can't be shown by many devices, so Plex draws them "
+            "into the video. Turn subtitles off, or choose a text (SRT) subtitle.",
+        )
+    if video == "transcode" and source and target and source.lower() != target.lower():
+        return (
+            f"{_codec(source)} is converted to {_codec(target)}",
+            f"Either the device can't play {_codec(source)}, or its quality setting is below "
+            "the original. Set the player's quality to Original (Maximum) and try again.",
+        )
+    if video == "transcode":
+        return (
+            "The video is converted at a lower quality",
+            "Most often the player's quality setting (or Plex's limit for remote streams) is "
+            "below the file's. Set the player's quality to Original (Maximum).",
+        )
+    if audio == "transcode":
+        source_audio = str(transcode.get("sourceAudioCodec", "") or "").upper() or "its"
+        return (
+            "Only the sound is converted",
+            f"The device can't play {source_audio} audio; this is light work for the server.",
+        )
+    return "", ""
 
 
 # -- upcoming ------------------------------------------------------------------
