@@ -203,9 +203,35 @@ def plex_sessions(service: Service, token: str, transport: Transport | None) -> 
                 "state": str((item.get("Player") or {}).get("state", "")),
                 "progress": round(offset / duration * 100, 1) if duration else 0.0,
                 "transcoding": str(transcode.get("videoDecision", "")) == "transcode",
+                **_conversion(transcode),
             }
         )
     return {"sessions": sessions}
+
+
+def _conversion(transcode: dict[str, Any]) -> dict[str, Any]:
+    """How Plex converts a stream: what it does to the video, and on what hardware.
+
+    ``hw_decode``/``hw_encode`` name the hardware (``nvdec``, ``nvenc``, ``vaapi``…)
+    and are empty when that half runs on the CPU. ``hw`` is ``gpu`` when the video
+    is converted in hardware, ``cpu`` when not, ``""`` when nothing is converted.
+    """
+    video = str(transcode.get("videoDecision", "") or "")
+    decode = str(transcode.get("transcodeHwDecoding", "") or "")
+    encode = str(transcode.get("transcodeHwEncoding", "") or "")
+    hw = ""
+    if video == "transcode":
+        hw = "gpu" if decode or encode else "cpu"
+    return {
+        "video_decision": video,
+        "audio_decision": str(transcode.get("audioDecision", "") or ""),
+        "subtitle_decision": str(transcode.get("subtitleDecision", "") or ""),
+        "source_codec": str(transcode.get("sourceVideoCodec", "") or ""),
+        "codec": str(transcode.get("videoCodec", "") or ""),
+        "hw_decode": decode,
+        "hw_encode": encode,
+        "hw": hw,
+    }
 
 
 # -- upcoming ------------------------------------------------------------------

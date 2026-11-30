@@ -49,6 +49,7 @@ EVENTS = {
     "updates": "New app or Saltbox updates are available",
     "vpn": "The VPN goes down or qBittorrent leaves it",
     "maintenance": "Nightly maintenance finishes",
+    "doctor": "The Doctor finds a problem",
 }
 
 DEFAULTS: dict[str, Any] = {
@@ -248,6 +249,12 @@ class AutomationService:
         self._check_updates()
         self._baseline = False
         self._maybe_maintenance()
+        doctor = getattr(self.svc, "doctor", None)
+        if doctor is not None:
+            try:
+                doctor.tick()  # runs the checks itself every quarter of an hour
+            except Exception:
+                log.exception("doctor checks failed")
 
     def _containers(self) -> list[dict[str, Any]] | None:
         try:

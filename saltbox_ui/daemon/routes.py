@@ -163,6 +163,8 @@ def overview(request: Request) -> dict[str, Any]:
         "config_issues": {
             name: [i.as_dict() for i in found] for name, found in issues.items() if found
         },
+        # From the Doctor's last check only: reading the overview never runs the checks.
+        "doctor": {"open": svc.doctor.open_count()},
     }
 
 
@@ -1050,6 +1052,40 @@ def problems_fix(request: Request, body: ProblemFix) -> dict[str, Any]:
     title = (group.get("rule") or {}).get("title") or body.key
     svc.dismissals.add(body.key, str(title), "fixed")
     return {"fixed": action["id"], "created": created, "problems": _problems(svc, refresh=True)}
+
+
+# -- the Doctor ---------------------------------------------------------------------------
+@router.get("/doctor")
+def doctor(request: Request, refresh: bool = False) -> dict[str, Any]:
+    """What the Doctor's checks find on this server, each with the fix it offers.
+
+    The answer is kept for a minute; ``refresh`` checks again.
+    """
+    svc = services(request)
+    data = svc.doctor.results(refresh)
+    redact = _redactor(svc)
+    for finding in data["findings"]:
+        finding["evidence"] = [redact(line) for line in finding["evidence"]]
+    data["errors"] = [redact(error) for error in data["errors"]]
+    return data
+
+
+class DoctorFix(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
+
+
+@router.post("/doctor/fix")
+def doctor_fix(request: Request, body: DoctorFix) -> dict[str, Any]:
+    """Make the fix the Doctor offers for one finding (it checks again first)."""
+    from .doctor import DoctorError
+
+    svc = services(request)
+    try:
+        done = svc.doctor.fix(body.key)
+    except DoctorError as error:
+        raise HTTPException(error.status, _redactor(svc)(str(error))) from error
+    job = done.pop("job")
+    return {**done, "job": _job_view(svc, job) if job is not None else None}
 
 
 # -- updating this app -------------------------------------------------------------------

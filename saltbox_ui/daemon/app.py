@@ -33,6 +33,7 @@ from ..state.containers import invalidate_containers
 from ..yamlio import DuplicateKeys
 from .automation import AutomationService
 from .dismissals import Dismissals
+from .doctor import DoctorService
 from .jobs import JobManager
 from .routes import router
 from .updates import UpdateService
@@ -95,9 +96,12 @@ class Services:
     log_runner: Callable[[list[str]], tuple[int, str]] | None = None
     # The apps' release notes on GitHub, for what an update brings (tests replace it).
     release_notes: ReleaseNotes | None = None
+    # What the Doctor reads the server through (tests replace it).
+    doctor_probe: Callable[[], Any] | None = None
     updates: UpdateService = field(init=False)
     automation: AutomationService = field(init=False)
     dismissals: Dismissals = field(init=False)
+    doctor: DoctorService = field(init=False)
 
     def __post_init__(self) -> None:
         self.config = ConfigService(self.layout)
@@ -114,6 +118,9 @@ class Services:
         self.automation = AutomationService(self)
         self.jobs.on_finish.append(lambda job: self.automation.on_job_finished(job))
         self.dismissals = Dismissals(self.layout.state_dir / "dismissed.json")
+        self.doctor = DoctorService(self, probe=self.doctor_probe)
+        # A job can fix (or cause) what the Doctor found: check again on the next read.
+        self.jobs.on_finish.append(lambda job: self.doctor.forget())
         # What this process loaded, to tell after an update whether a restart is due.
         source = selfupdate.source_dir()
         self.loaded_commit = selfupdate.head_commit(source) if source is not None else None

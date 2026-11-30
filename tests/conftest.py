@@ -22,6 +22,26 @@ def _fresh_container_list():
     invalidate_containers()
 
 
+@pytest.fixture(autouse=True)
+def _no_real_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """The Doctor never reads the machine running the tests, unless a test says so."""
+    from saltbox_ui.daemon import doctor
+    from saltbox_ui.doctor.probe import Probe
+
+    nowhere = tmp_path / "doctor-nowhere"
+    monkeypatch.setattr(
+        doctor,
+        "default_probe",
+        lambda svc: Probe(
+            run=lambda args: (127, f"{args[0]} is not here"),
+            sys_net=nowhere,
+            fstab_path=nowhere / "fstab",
+            nvidia_gpus=nowhere,
+            dev_dri=nowhere,
+        ),
+    )
+
+
 REPO_ROOT = saltbox_checkout()
 
 
