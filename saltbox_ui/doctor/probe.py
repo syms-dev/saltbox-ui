@@ -179,6 +179,33 @@ class Probe:
         code, out = self.run(["findmnt", "-n", "-o", "TARGET", "--target", path])
         return out.strip().splitlines()[0] if code == 0 and out.strip() else None
 
+    @staticmethod
+    def mount_source(inspected: dict[str, Any], destination: str) -> str | None:
+        """The host folder a container sees at ``destination``."""
+        for mount in inspected.get("Mounts") or []:
+            if mount.get("Destination") == destination and mount.get("Source"):
+                return str(mount["Source"])
+        return None
+
+    def mount_info(self, path: str) -> dict[str, str] | None:
+        """The filesystem ``path`` is on: its source (a device, or a pool's branches),
+        type and mount point."""
+        code, out = self.run(["findmnt", "-J", "-o", "SOURCE,FSTYPE,TARGET", "--target", path])
+        if code != 0:
+            return None
+        try:
+            found = (json.loads(out) or {}).get("filesystems") or []
+        except (ValueError, AttributeError):
+            return None
+        if not found or not isinstance(found[0], dict):
+            return None
+        return {k: str(found[0].get(k) or "") for k in ("source", "fstype", "target")}
+
+    def free_bytes(self, path: str) -> int | None:
+        code, out = self.run(["df", "-B1", "--output=avail", path])
+        lines = out.split() if code == 0 else []
+        return int(lines[-1]) if lines and lines[-1].isdigit() else None
+
     def underneath(self, command: str, paths: list[str]) -> dict[str, str | None]:
         """Run ``lsattr -d`` or ``chattr +i`` on the root-filesystem folders under ``paths``.
 

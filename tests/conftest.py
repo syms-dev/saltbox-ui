@@ -23,6 +23,14 @@ def _fresh_container_list():
 
 
 @pytest.fixture(autouse=True)
+def _no_package_lock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Jobs never wait on the test machine's own apt, unless a test says so."""
+    from saltbox_ui import dpkglock
+
+    monkeypatch.setattr(dpkglock, "LOCK_FILES", (tmp_path / "no-dpkg-lock",))
+
+
+@pytest.fixture(autouse=True)
 def _no_real_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """The Doctor never reads the machine running the tests, unless a test says so."""
     from saltbox_ui.daemon import doctor

@@ -150,6 +150,16 @@ class DoctorService:
             job = self._start_plex()
         elif fix.id == "rebuild-plex":
             job = self._start_plex()
+        elif fix.id == "plex-dns-only":
+            key = str(fix.args["key"])
+            if key not in {"plex_role_dns_proxy", "plex_dns_proxy"}:
+                raise DoctorError(f"not a setting this fix changes: {key}")
+            self.svc.inventory.update({key: False})
+            job = self._start_plex()
+        elif fix.id == "transcodes-to-ssd":
+            path = str(fix.args["path"])
+            self.svc.inventory.update({"plex_role_paths_transcodes_location": path})
+            job = self._start_plex()
         elif fix.id == "fstab-nofail":
             try:
                 changed = make_mounts_optional(list(fix.args["targets"]), self.probe().run)

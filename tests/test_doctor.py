@@ -147,6 +147,11 @@ class Server:
         self.containers = [
             {"name": "plex", "status": "running", "image_ref": "plexinc/pms-docker:latest"}
         ]
+        self.inventory: dict[str, Any] = {}
+        self.settings: dict[str, dict[str, Any]] = {"accounts": {}, "adv_settings": {}}
+        # What findmnt says each folder is on, and the space left on /opt.
+        self.mounts: dict[str, dict[str, str]] = {}
+        self.free = 100 * 10**9
         self.root = tmp
         (tmp / "net" / "enp2s0").mkdir(parents=True)
         (tmp / "net" / "enp2s0" / "speed").write_text("2500\n")
@@ -203,6 +208,11 @@ class Server:
                 return 0, "\n".join(lines) + "\n"
             case ["systemctl", "daemon-reload"]:
                 return 0, ""
+            case ["findmnt", "-J", "-o", "SOURCE,FSTYPE,TARGET", "--target", path]:
+                found = self.mounts.get(path)
+                return (0, json.dumps({"filesystems": [found]})) if found else (1, "")
+            case ["df", "-B1", "--output=avail", _]:
+                return 0, f"      Avail\n{self.free}\n"
         return 127, f"{args[0]} is not here"
 
     def probe(self) -> Probe:
@@ -210,6 +220,8 @@ class Server:
             run=self.run,
             containers=lambda: self.containers,
             plex_sessions=lambda: self.sessions,
+            inventory=lambda: self.inventory,
+            settings=lambda name: self.settings.get(name, {}),
             sys_net=self.root / "net",
             fstab_path=self.root / "etc" / "fstab",
             nvidia_gpus=self.root / "nvidia",
@@ -311,6 +323,114 @@ def test_an_intel_gpu_is_found_by_its_render_node(server: Server) -> None:
     assert server.probe().gpus() == ["dri"]
     inspected = {"HostConfig": {"Devices": [{"PathOnHost": "/dev/dri"}]}}
     assert Probe.gpu_access(inspected) == ["dri"]
+
+
+# -- Plex behind Cloudflare's proxy ----------------------------------------------------------------
+def cloudflare(server: Server) -> None:
+    server.settings["accounts"] = {"cloudflare": {"api": "k", "email": "me@example.com"}}
+
+
+def test_without_cloudflare_the_proxy_setting_means_nothing(server: Server) -> None:
+    server.settings["adv_settings"] = {"dns": {"proxied": "yes"}}
+    assert checks.plex_cloudflare(server.probe()) == []
+
+
+def test_the_default_proxy_setting_puts_plex_behind_cloudflare(server: Server) -> None:
+    cloudflare(server)
+    server.settings["adv_settings"] = {"dns": {"proxied": True}}
+    [finding] = checks.plex_cloudflare(server.probe())
+    assert finding.key == "plex-cloudflare:plex"
+    assert finding.evidence == ["dns.proxied: True in adv_settings.yml, used for every app"]
+    assert finding.fix is not None and finding.fix.args == {"key": "plex_role_dns_proxy"}
+    assert "Your other apps stay as they are" in finding.fix.confirm
+
+
+def test_plexs_own_setting_wins_over_the_default(server: Server) -> None:
+    cloudflare(server)
+    server.settings["adv_settings"] = {"dns": {"proxied": "yes"}}
+    server.inventory = {"plex_role_dns_proxy": False}
+    assert checks.plex_cloudflare(server.probe()) == []
+    server.inventory = {"plex_role_dns_proxy": False, "plex_dns_proxy": "yes"}
+    [finding] = checks.plex_cloudflare(server.probe())
+    assert finding.fix is not None and finding.fix.args == {"key": "plex_dns_proxy"}
+    server.inventory = {"plex_role_dns_proxy": "{{ dns_proxied }}"}
+    assert checks.plex_cloudflare(server.probe()) == []  # a template: not guessed at
+    server.inventory = {"plex_role_dns_enabled": False, "plex_role_dns_proxy": True}
+    assert checks.plex_cloudflare(server.probe()) == []  # Saltbox doesn't manage the record
+
+
+# -- the transcode folder's drive ------------------------------------------------------------------
+def transcoding_on(server: Server, folder: str) -> None:
+    inspected = plex_inspect()
+    inspected["Mounts"] = [{"Source": folder, "Destination": "/transcode"}]
+    server.inspect["plex"] = inspected
+
+
+def usb_pool(server: Server) -> None:
+    server.devices = blockdevices(other_boot=False)
+    for device in server.devices:
+        device["rota"] = device["path"] != "/dev/sda"
+        device["tran"] = "usb" if device["path"] == "/dev/sdc" else "sata"
+    (server.root / "etc" / "fstab").write_text(FSTAB)
+    server.mounts["/mnt/local/transcodes/plex"] = {
+        "source": "disk1:disk2:disk3",  # mergerfs's own name leaves out the common start
+        "fstype": "fuse.mergerfs",
+        "target": "/mnt/local",
+    }
+
+
+def test_transcodes_on_a_pool_with_a_usb_drive_are_found_with_a_fix(server: Server) -> None:
+    usb_pool(server)
+    transcoding_on(server, "/mnt/local/transcodes/plex")
+    [finding] = checks.transcode_drive(server.probe())
+    assert (finding.severity, finding.title) == ("warn", "Plex converts streams on a USB drive")
+    assert finding.evidence[0] == "/transcode in plex is /mnt/local/transcodes/plex"
+    assert "/dev/sdc: USB, USB hard drive, 9.1 TB" in finding.evidence
+    assert "/dev/sdb: ST8000DM004, SMR hard drive, 8.0 TB" in finding.evidence
+    assert finding.fix is not None and finding.fix.args == {"path": "/opt/transcodes/plex"}
+
+
+def test_an_smr_drive_alone_is_named(server: Server) -> None:
+    usb_pool(server)
+    transcoding_on(server, "/mnt/disk1/transcodes")
+    server.mounts["/mnt/disk1/transcodes"] = {
+        "source": "/dev/sdb1",
+        "fstype": "ext4",
+        "target": "/mnt/disk1",
+    }
+    [finding] = checks.transcode_drive(server.probe())
+    assert finding.title == "Plex converts streams on an SMR drive"
+
+
+def test_a_plain_hard_drive_is_only_a_note(server: Server) -> None:
+    usb_pool(server)
+    transcoding_on(server, "/mnt/disk3/transcodes")
+    server.mounts["/mnt/disk3/transcodes"] = {
+        "source": "/dev/sdd1",
+        "fstype": "ext4",
+        "target": "/mnt/disk3",
+    }
+    [finding] = checks.transcode_drive(server.probe())
+    assert (finding.severity, finding.title) == ("info", "Plex converts streams on a hard drive")
+
+
+def test_transcodes_on_the_system_ssd_are_fine(server: Server) -> None:
+    usb_pool(server)
+    transcoding_on(server, "/opt/transcodes/plex")
+    server.mounts["/opt/transcodes/plex"] = {
+        "source": "/dev/sda2[/opt]",
+        "fstype": "ext4",
+        "target": "/",
+    }
+    assert checks.transcode_drive(server.probe()) == []
+
+
+def test_no_move_is_offered_without_room_on_the_ssd(server: Server) -> None:
+    usb_pool(server)
+    transcoding_on(server, "/mnt/local/transcodes/plex")
+    server.free = 10 * 10**9
+    [finding] = checks.transcode_drive(server.probe())
+    assert finding.fix is None
 
 
 # -- disks that can stop the server starting ------------------------------------------------------
@@ -577,6 +697,25 @@ def test_the_folder_fix_makes_them_immutable(box, server: Server) -> None:
     assert not any("folders" in f["key"] for f in svc.doctor.results()["findings"])
 
 
+def test_the_cloudflare_fix_turns_off_only_plexs_proxy(box, server: Server) -> None:
+    svc, _, _ = box
+    cloudflare(server)
+    server.settings["adv_settings"] = {"dns": {"proxied": True}}
+    done = svc.doctor.fix("plex-cloudflare:plex")
+    assert svc.inventory.get("plex_role_dns_proxy") is False
+    assert done["job"].tags == ["plex"]
+    svc.jobs.wait()
+
+
+def test_the_transcode_fix_points_plex_at_the_ssd(box, server: Server) -> None:
+    svc, _, _ = box
+    usb_pool(server)
+    transcoding_on(server, "/mnt/local/transcodes/plex")
+    svc.doctor.fix("transcode-drive:plex:/mnt/local/transcodes/plex")
+    assert svc.inventory.get("plex_role_paths_transcodes_location") == "/opt/transcodes/plex"
+    svc.jobs.wait()
+
+
 def test_a_fix_for_something_no_longer_found_is_refused(box) -> None:
     svc, _, _ = box
     with pytest.raises(doctor_service.DoctorError) as error:
@@ -598,6 +737,8 @@ def test_the_doctor_route_lists_findings_without_fix_arguments(http, server: Ser
         "boot-disks",
         "plex-address",
         "plex-cpu",
+        "plex-cloudflare",
+        "transcode-drive",
         "link-speed",
     ]
     [finding] = data["findings"]

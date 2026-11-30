@@ -33,7 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import safefs
+from . import dpkglock, safefs
 from .layout import Layout
 from .sbupdate import clean_line
 
@@ -159,6 +159,11 @@ def trust_repos(env: dict[str, str], repos: Iterable[Path]) -> dict[str, str]:
     return env
 
 
+# Jobs that can install packages, and how long they wait for another installation.
+PACKAGE_JOBS = {"install", "update"}
+PACKAGE_WAIT_SECONDS = 15 * 60
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -178,6 +183,13 @@ class SbRunner:
         # start in this process never take the file lock at the same instant: without it a
         # poll could hold the lock for the moment a start tries for it and fail the start.
         self._probe_lock = threading.Lock()
+        # Jobs that install packages wait while another installation holds dpkg's lock
+        # (tests replace what tells, and how long to wait).
+        self.package_lock: Callable[[], int | None] = dpkglock.holder
+        self.package_wait_seconds = PACKAGE_WAIT_SECONDS
+        self.package_poll_seconds = 5.0
+        self._waking = threading.Event()
+        self._waiting = False
 
     # -- command builders --------------------------------------------------
     def install_command(
@@ -364,9 +376,13 @@ class SbRunner:
                             on_line(line)
 
                 self._cancelled = False
+                self._waking.clear()
                 workdir = str(cwd or self.layout.repo)
                 try:
-                    if terminal is None:
+                    waited = self._wait_for_packages(job, emit)
+                    if waited is not None:
+                        returncode = waited
+                    elif terminal is None:
                         returncode = self._run_piped(job.command, env, workdir, emit)
                     else:
                         returncode = self._run_on_terminal(job, env, workdir, emit, terminal)
@@ -544,8 +560,44 @@ class SbRunner:
         else:
             signal_group(signal.SIGKILL)  # anything sb left behind in the group
 
+    def _wait_for_packages(self, job: Job, emit: LineCallback) -> int | None:
+        """Wait while another package installation runs; a return code if the job ends here."""
+        if job.kind not in PACKAGE_JOBS:
+            return None
+        pid = self.package_lock()
+        if pid is None:
+            return None
+        self._waiting = True
+        try:
+            emit(
+                f"Waiting for another package installation to finish: {dpkglock.describe(pid)} "
+                "holds the package lock (often Ubuntu's automatic updates, right after a boot)."
+            )
+            deadline = time.monotonic() + self.package_wait_seconds
+            while pid is not None:
+                if self._cancelled:
+                    return 130
+                if time.monotonic() >= deadline:
+                    minutes = round(self.package_wait_seconds / 60)
+                    emit(
+                        f"Still waiting after {minutes} minutes, so this job stops here without "
+                        "changing anything. Try again once the other installation has finished "
+                        "(Activity shows this job's log; `ps aux | grep -E 'apt|dpkg'` shows it)."
+                    )
+                    return 1
+                self._waking.wait(self.package_poll_seconds)
+                pid = self.package_lock()
+            emit("The other installation has finished; starting.")
+            return None
+        finally:
+            self._waiting = False
+
     def cancel(self) -> bool:
         """Stop the job this runner is executing, if any. Returns whether one was stopped."""
+        if self._waiting:
+            self._cancelled = True
+            self._waking.set()
+            return True
         process = self._process
         if process is None or process.poll() is not None:
             return False
