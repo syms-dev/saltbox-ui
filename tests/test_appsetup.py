@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from saltbox_ui.appsetup import AppSetup, summarize
 from saltbox_ui.appsetup.discover import discover, sabnzbd_api_key, xml_api_key
+from saltbox_ui.appsetup.tasks import Task as SetupTask
 from saltbox_ui.config import ConfigService, Inventory
 from saltbox_ui.layout import Layout
 from saltbox_ui.plex import write_plex_facts
@@ -491,7 +493,7 @@ def test_the_4k_radarr_is_added_installed_and_connected_on_its_own(
 
 
 def test_plex_gets_a_separate_4k_library_and_a_sharing_step(box, scratch_layout: Layout) -> None:
-    setup, apps, net, _ = box
+    setup, _apps, net, _ = box
     Inventory(scratch_layout.inventory).update({"radarr_instances": ["radarr", "radarr4k"]})
     install(scratch_layout, "radarr4k")
     (scratch_layout.appdata / "radarr4k" / "config.xml").write_text(
@@ -505,6 +507,29 @@ def test_plex_gets_a_separate_4k_library_and_a_sharing_step(box, scratch_layout:
     assert tasks["plex:radarr4k"].detail == "'Movies 4K' uses /mnt/unionfs/Media/Movies-4K"
     sharing = tasks["plex:radarr4k:sharing"]
     assert sharing.status == "manual" and "Manage Library Access" in sharing.detail
+
+
+def test_seerr_is_checked_for_a_4k_server_pointing_at_radarr4k(box, scratch_layout: Layout) -> None:
+    setup, _apps, net, _ = box
+    Inventory(scratch_layout.inventory).update({"radarr_instances": ["radarr", "radarr4k"]})
+    install(scratch_layout, "radarr4k")
+    (scratch_layout.appdata / "radarr4k" / "config.xml").write_text(
+        "<Config><ApiKey>r4k</ApiKey></Config>"
+    )
+    net.add("radarr4k", FakeArr("radarr", "r4k"))
+    settings = scratch_layout.appdata / "seerr" / "settings.json"
+
+    def seerr(*servers: dict) -> SetupTask:
+        settings.write_text(json.dumps({"public": {"initialized": True}, "radarr": list(servers)}))
+        return by_id(setup.status())["seerr:radarr4k"]
+
+    step = seerr({"hostname": "radarr", "is4k": False})
+    assert step.status == "manual" and "Tick 4K Server" in step.detail
+    assert "/mnt/unionfs/Media/Movies-4K" in step.detail
+    wrong = seerr({"hostname": "radarr", "is4k": False}, {"hostname": "radarr", "is4k": True})
+    assert wrong.status == "manual" and "points at radarr, not radarr4k" in wrong.detail
+    done = seerr({"hostname": "radarr", "is4k": False}, {"hostname": "radarr4k", "is4k": True})
+    assert (done.status, done.detail) == ("done", "4K requests go to radarr4k")
 
 
 def test_the_4k_radarr_needs_radarr_first(scratch_layout: Layout, monkeypatch) -> None:

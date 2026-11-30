@@ -1104,6 +1104,40 @@ def seerr_task(ctx: SetupContext, seerr: Service) -> Task:
     return Task("seerr", "Seerr", "First run", check)
 
 
+def seerr_4k_task(ctx: SetupContext, seerr: Service, arr: Service) -> Task:
+    """Seerr sends 4K requests to the 4K instance: a server marked 4K, added in Seerr."""
+    label = arr.role.capitalize()
+    folder = root_folder_for(arr) or ""
+    key = arr.api_key or "(see its Settings, General)"
+    steps = (
+        f"In Seerr: Settings, Services, Add {label} Server. Tick 4K Server and Default Server; "
+        f"hostname {arr.name}, port {arr.port}, API key {key}; "
+        f"click Test, then choose a 2160p quality profile, root folder {folder} and minimum "
+        "availability, and save. Then, under Settings, Users, give the people who should be able "
+        "to ask for 4K the Request 4K permission."
+    )
+
+    def check() -> tuple[str, str]:
+        path = ctx.appdata / seerr.name / "settings.json"
+        try:
+            settings = json.loads(safefs.read_text(path, base=ctx.appdata))
+        except (OSError, ValueError, RecursionError):
+            return "manual", steps
+        servers = settings.get(arr.role) if isinstance(settings, dict) else None
+        for server in servers if isinstance(servers, list) else []:
+            if not isinstance(server, dict) or not _truthy(server.get("is4k")):
+                continue
+            if str(server.get("hostname", "")).lower() == arr.name:
+                return "done", f"4K requests go to {arr.name}"
+            return "manual", (
+                f"Seerr's 4K {label} server points at {server.get('hostname')}, not {arr.name}. "
+                + steps
+            )
+        return "manual", steps
+
+    return Task(f"seerr:{arr.name}", "Seerr", f"4K requests to {arr.name}", check)
+
+
 # -- plan ----------------------------------------------------------------------
 def build_tasks(ctx: SetupContext) -> list[Task]:
     found = ctx.found
@@ -1231,6 +1265,10 @@ def build_tasks(ctx: SetupContext) -> list[Task]:
         tasks.append(bazarr_task(ctx, bazarr))
     if seerr:
         tasks.append(seerr_task(ctx, seerr))
+        for role in ("radarr", "sonarr"):
+            for arr in found.installed(role):
+                if arr.name == f"{role}{FOURK}":
+                    tasks.append(seerr_4k_task(ctx, seerr, arr))
     return tasks
 
 
