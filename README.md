@@ -6,7 +6,8 @@ It sits on top of an unmodified Saltbox install. It reads Saltbox's own
 playbook, schemas and role defaults, and installs, updates and backups all go
 through Saltbox's `sb` command, so Saltbox's own checks and locking still
 apply. It never calls Ansible itself. In Saltbox's own checkout it only writes
-the config files and the inventory you edit through it.
+the config files and the inventory you edit through it, or that a fix you
+confirm changes.
 
 `sb` has no command for a few things, so those are done directly, and only
 when you ask:
@@ -17,6 +18,9 @@ when you ask:
   images, and Prowlarr's app list when you uninstall something);
 - Recyclarr's two config files, a removed app's section in Unpackerr's config,
   and an empty anchor file for Autoscan;
+- two of the Doctor's fixes: adding `nofail` to a data drive's line in
+  `/etc/fstab` (a copy of the old file is kept), and locking the empty
+  folders underneath mount points with `chattr +i`;
 - for the web app itself, a Traefik route and a systemd unit.
 
 **This is not part of Saltbox, and the Saltbox team does not support it.** If
@@ -56,7 +60,8 @@ file with errors, retry a failed job, start the VPN, or restart the server
 when Ubuntu's updates need it (it tells you which package asked). Below that
 is media at a glance: the VPN (public IP, forwarded port, what goes through
 it), downloads in qBittorrent and SABnzbd (and how much is still seeding after
-it finished), what's playing on Plex, and what Sonarr and Radarr expect this
+it finished), what's playing on Plex (and whether it is converted on the GPU
+or the CPU, and why), and what Sonarr and Radarr expect this
 week. Above it, the server at a glance: uptime, CPU, memory and storage, each
 a link to the page with the detail. Then a launcher for your apps, updates and
 recent activity.
@@ -79,7 +84,9 @@ CPU and memory), live logs, inventory overrides and role defaults, docs and
 links.
 
 Activity shows every job with a live log. A failed job says which task failed
-and why, and you can run it again.
+and why, and you can run it again. A job that installs packages waits while
+another installation (often Ubuntu's own updates, right after a boot) holds
+the package lock, and says so in its log, rather than failing part way.
 
 Health shows CPU and memory, with every container sortable by name, CPU or
 memory, and Saltbox's systemd services. With Scrutiny installed you also get
@@ -99,6 +106,17 @@ can also be dismissed for good, though a dismissed drive comes back if another
 attribute starts failing. With Claude Code installed on the server you can ask
 Claude to explain any log issue; see [Explanations by
 Claude](#explanations-by-claude).
+
+The Doctor, at the top of Health, checks for problems that have broken a real
+Saltbox server, every 15 minutes and whenever you ask: Plex advertising an old
+address, so devices at home stream as if remote; Plex converting on the CPU
+while the server has a GPU; Plex behind Cloudflare's proxy; Plex's transcode
+folder on a USB, SMR or spinning drive; a data drive that stops the server
+starting when it is missing, an empty mount folder that downloads could fill,
+or a second disk that can boot another system; and a network port linked
+slower than both ends support (usually the cable). Each finding shows what was
+found and, where it is safe, a fix that says exactly what it will change
+before it runs. Findings go to Home, and to your phone once if alerts are on.
 
 Automation sends alerts to your phone through Apprise (the notification tool
 Saltbox already installs; `apprise:` in accounts.yml is the default address)
@@ -137,13 +155,13 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 0.3.1. Treat it as a beta.
+Version 0.4.0. Treat it as a beta.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 439 tests; pass on Python 3.12 and 3.14 |
-| Web unit tests (Vitest) | 106 tests pass |
-| End-to-end tests (Playwright, Chromium) | 78 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
+| Python tests (pytest) | 496 tests; pass on Python 3.12 and 3.14 |
+| Web unit tests (Vitest) | 112 tests pass |
+| End-to-end tests (Playwright, Chromium) | 79 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it |
 | Real servers | **One**: Ubuntu 26.04, Python 3.14, local drives pooled with mergerfs, Plex, qBittorrent behind Gluetun (ProtonVPN) |
 
@@ -220,7 +238,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=0.3.1
+V=0.4.0
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```

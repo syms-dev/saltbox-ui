@@ -3,6 +3,53 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.4.0] — 2026-11-30
+
+The Doctor: checks for the problems that broke a real Saltbox server, each found
+by hand only after something had already gone wrong.
+
+### Added
+
+- **The Doctor**, at the top of Health. Its checks run every 15 minutes and when
+  you ask. Each finding says what is wrong in plain words, shows what was found,
+  and, where it is safe, offers a fix that says exactly what it will change
+  before it runs. Findings go to Home's attention list (most urgent first) and
+  the Health count; with alerts on, each new one goes to your phone once.
+  Findings can be dismissed, and come back if what was found changes.
+- **Plex advertising an address that isn't the server's**, so devices at home
+  connect through the internet and are treated as remote. The fix sets
+  `plex_role_lan_ip` and `plex_role_open_main_ports` and reruns the Plex role.
+- **Plex converting on the CPU while the server has a GPU**, saying whether
+  Plex's container lacks the GPU or Plex's settings don't use it.
+- **Plex behind Cloudflare's proxy**, read the way Saltbox decides it. The fix
+  turns only Plex's record to DNS only.
+- **Plex's transcode folder on a USB, SMR or spinning drive**, from the folder
+  Plex actually uses; a mergerfs pool is checked drive by drive. When the system
+  SSD has room, the fix moves transcodes to `/opt/transcodes/plex`.
+- **Disks that can stop the server starting:** a data drive without `nofail`
+  (urgent when it is missing now; the fix keeps a copy of `/etc/fstab` and
+  refuses a result `findmnt --verify` likes less), empty mount folders that
+  downloads could fill (the fix locks them with `chattr +i`, underneath the
+  mounted drives), and a second disk that can boot another system.
+- **A network port linked slower than both ends support**, usually the cable.
+- **Now Playing says how and why a stream is converted:** on the GPU or the
+  CPU, and the reason from Plex's own decisions (burned-in subtitles, a codec
+  the device can't play, a lower quality, or only the sound), with what to try.
+
+### Changed
+
+- **Jobs wait for another package installation** (often Ubuntu's own updates
+  right after a boot) instead of failing part way, for up to 15 minutes, saying
+  so in the job's log. dpkg's lock is only asked about, never taken.
+- **The Saltbox version card** names each checkout ("Saltbox", "Sandbox
+  (community apps)") and shows the branch only when it isn't the default.
+
+### Not yet checked
+
+- The Doctor's checks are tested against recorded command output, and the two
+  file fixes against real `findmnt`, `lsattr` and `chattr` on a test machine.
+  They have not yet run on a real Saltbox server.
+
 ## [0.3.1] — 2026-11-17
 
 ### Fixed
