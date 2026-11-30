@@ -9,7 +9,7 @@ import styles from './connect-page.module.css';
 
 const HIDDEN = '\u2039hidden\u203a';
 
-const ICONS: Record<SetupStatus, React.ReactNode> = {
+export const ICONS: Record<SetupStatus, React.ReactNode> = {
   done: <CircleCheck aria-hidden="true" size={18} />,
   error: <CircleAlert aria-hidden="true" size={18} />,
   manual: <Hand aria-hidden="true" size={18} />,
@@ -17,7 +17,7 @@ const ICONS: Record<SetupStatus, React.ReactNode> = {
   todo: <CircleDashed aria-hidden="true" size={18} />,
 };
 
-const LABELS: Record<SetupStatus, string> = {
+export const LABELS: Record<SetupStatus, string> = {
   done: 'Done',
   error: 'Problem',
   manual: 'Do this yourself',

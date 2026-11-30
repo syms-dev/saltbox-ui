@@ -35,6 +35,7 @@ import type {
   SeedingStatus,
   SelfStatus,
   Doctor,
+  FourK,
   DoctorFixResult,
   DriveHealth,
   ExplainStatus,
@@ -412,6 +413,36 @@ export function useDismiss(): UseMutationResult<unknown, Error, DismissInput> {
       void client.invalidateQueries({ queryKey: ['doctor'] });
       void client.invalidateQueries({ queryKey: [QUERY_KEYS.OVERVIEW] });
     },
+  });
+}
+
+/** Where the 4K library stands. */
+export function useFourK(): UseQueryResult<FourK> {
+  return useQuery({
+    queryFn: ({ signal }) => apiFetch<FourK>(API_ROUTES.FOURK, { signal }),
+    queryKey: ['fourk'],
+    staleTime: 30_000,
+  });
+}
+
+/** Add radarr4k to Saltbox's Radarr instances and install it, as a job. */
+export function useSetupFourK(): UseMutationResult<Job, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiPost<Job>(API_ROUTES.FOURK_SETUP),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['fourk'] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.JOBS] });
+    },
+  });
+}
+
+/** Connect the 4K Radarr: its folder, download clients, Prowlarr, Autoscan and settings. */
+export function useConnectFourK(): UseMutationResult<SetupResponse, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiPost<SetupResponse>(API_ROUTES.FOURK_CONNECT),
+    onSettled: () => void client.invalidateQueries({ queryKey: ['fourk'] }),
   });
 }
 

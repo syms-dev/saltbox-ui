@@ -278,19 +278,84 @@ def test_qbittorrent_ban_and_renamed_cookie(box) -> None:
     assert task.status == "error" and "banned" in task.detail
 
 
-def test_extra_instances_need_their_own_root_folder(box, scratch_layout: Layout) -> None:
-    setup, _apps, net, _ = box
-    Inventory(scratch_layout.inventory).update({"sonarr_instances": ["sonarr", "sonarr4k"]})
-    install(scratch_layout, "sonarr4k")
-    (scratch_layout.appdata / "sonarr4k" / "config.xml").write_text(
-        "<Config><ApiKey>k4k</ApiKey></Config>"
+def test_a_4k_instance_gets_its_own_folder_and_others_are_left_to_you(
+    box, scratch_layout: Layout
+) -> None:
+    setup, _apps, net, made = box
+    Inventory(scratch_layout.inventory).update(
+        {"sonarr_instances": ["sonarr", "sonarr4k", "sonarr2"]}
     )
-    net.add("sonarr4k", FakeArr("sonarr", "k4k"))
+    for name, key in (("sonarr4k", "k4k"), ("sonarr2", "k2")):
+        install(scratch_layout, name)
+        (scratch_layout.appdata / name / "config.xml").write_text(
+            f"<Config><ApiKey>{key}</ApiKey></Config>"
+        )
+        net.add(name, FakeArr("sonarr", key))
     tasks = by_id(setup.apply())
-    assert tasks["sonarr4k:rootfolder"].status == "manual"
+    assert tasks["sonarr4k:rootfolder"].status == "done"
+    assert tasks["sonarr4k:rootfolder"].detail == "/mnt/unionfs/Media/TV-4K"
+    assert Path("/mnt/unionfs/Media/TV-4K") in made
+    assert tasks["sonarr2:rootfolder"].status == "manual"
     assert tasks["sonarr4k:autoscan"].status == "done"
     hook = net.apps["sonarr4k"].notifications[0]
     assert {f["name"]: f["value"] for f in hook["fields"]}["url"].endswith("/triggers/sonarr4k")
+
+
+AUTOSCAN_CONFIG = """# written by Saltbox
+port: 3030
+triggers:
+  sonarr:
+    - name: sonarr # /triggers/sonarr
+      priority: 2
+  radarr:
+    - name: radarr # /triggers/radarr
+      priority: 2
+      rewrite:
+        - from: /movies/
+          to: /data/Movies/
+  lidarr:
+    - name: lidarr # /triggers/lidarr
+      priority: 2
+targets:
+  plex:
+    - url: http://plex:32400
+"""
+
+
+def test_autoscan_gets_a_trigger_for_an_instance_added_later(box, scratch_layout: Layout) -> None:
+    _, _apps, net, made = box
+    config = scratch_layout.appdata / "autoscan" / "config.yml"
+    config.write_text(AUTOSCAN_CONFIG)
+    config.chmod(0o664)
+    Inventory(scratch_layout.inventory).update({"radarr_instances": ["radarr", "radarr4k"]})
+    install(scratch_layout, "radarr4k")
+    (scratch_layout.appdata / "radarr4k" / "config.xml").write_text(
+        "<Config><ApiKey>r4k</ApiKey></Config>"
+    )
+    net.add("radarr4k", FakeArr("radarr", "r4k"))
+    restarted: list[str] = []
+    setup = AppSetup(
+        scratch_layout,
+        transport=net,
+        resolver=lambda name: name,
+        ensure_dir=made.append,
+        log_reader=lambda name: qbit_log(net.apps[name]) if name == "qbittorrent" else "",
+        restart=restarted.append,
+    )
+    before = by_id(setup.status())
+    assert before["radarr:autoscan-trigger"].status == "done"
+    assert before["radarr4k:autoscan-trigger"].status == "todo"
+    tasks = by_id(setup.apply())
+    assert tasks["radarr4k:autoscan-trigger"].status == "done"
+    assert tasks["radarr4k:rootfolder"].detail == "/mnt/unionfs/Media/Movies-4K"
+    assert restarted == ["autoscan"]
+    text = config.read_text()
+    assert "    - name: radarr4k\n      priority: 2\n" in text
+    assert text.startswith("# written by Saltbox\n")  # the rest is kept, comments too
+    assert text.count("/data/Movies/") == 1  # the first instance's rewrite isn't copied
+    assert config.stat().st_mode & 0o777 == 0o664
+    setup.apply()
+    assert restarted == ["autoscan"]  # nothing more to add
 
 
 def test_without_plex_token_libraries_are_manual(box, scratch_layout: Layout) -> None:
@@ -374,6 +439,67 @@ def test_daemon_setup_routes(box, scratch_layout: Layout) -> None:
     applied = client.post("/api/setup/apply").json()
     assert applied["summary"]["todo"] == 0 and applied["summary"]["error"] == 0
     assert apps["prowlarr"].applications
+
+
+def test_the_4k_radarr_is_added_installed_and_connected_on_its_own(
+    box, scratch_layout: Layout, fake_sb: Path, monkeypatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from saltbox_ui.daemon import Services, create_app
+    from saltbox_ui.daemon import routes as daemon_routes
+
+    setup, apps, net, _ = box
+    running = [{"name": n, "status": "running"} for n in ("radarr", "sonarr", "prowlarr")]
+    monkeypatch.setattr(daemon_routes, "_containers_or_none", lambda: running)
+    svc = Services(scratch_layout, app_setup_factory=lambda layout: setup)
+    client = TestClient(create_app(services=svc))
+    status = client.get("/api/fourk").json()
+    assert status == {
+        "instance": "radarr4k",
+        "folder": "/mnt/unionfs/Media/Movies-4K",
+        "radarr": True,
+        "listed": False,
+        "installed": False,
+        "running": False,
+        "connect": None,
+    }
+    job = client.post("/api/fourk/setup").json()
+    assert job["kind"] == "install" and job["tags"] == ["radarr"]
+    svc.jobs.wait()
+    assert Inventory(scratch_layout.inventory).get("radarr_instances") == ["radarr", "radarr4k"]
+
+    # Installed and started: Connect apps' steps for it alone.
+    install(scratch_layout, "radarr4k")
+    (scratch_layout.appdata / "radarr4k" / "config.xml").write_text(
+        "<Config><ApiKey>r4k</ApiKey></Config>"
+    )
+    net.add("radarr4k", FakeArr("radarr", "r4k"))
+    running.append({"name": "radarr4k", "status": "running"})
+    status = client.get("/api/fourk").json()
+    ids = {t["id"] for t in status["connect"]["tasks"]}
+    assert "radarr4k:rootfolder" in ids and "prowlarr:radarr4k" in ids
+    assert not any(i.startswith("sonarr:") for i in ids)
+    applied = client.post("/api/fourk/connect").json()
+    assert applied["summary"]["error"] == 0 and applied["summary"]["todo"] == 0
+    assert any(a.get("name") == "Radarr4k" for a in apps["prowlarr"].applications)
+    assert not apps["sonarr"].rootfolders  # nothing else was touched
+    # Asked again, nothing changes in the inventory.
+    client.post("/api/fourk/setup")
+    svc.jobs.wait()
+    assert Inventory(scratch_layout.inventory).get("radarr_instances") == ["radarr", "radarr4k"]
+
+
+def test_the_4k_radarr_needs_radarr_first(scratch_layout: Layout, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from saltbox_ui.daemon import Services, create_app
+    from saltbox_ui.daemon import routes as daemon_routes
+
+    monkeypatch.setattr(daemon_routes, "_containers_or_none", lambda: [])
+    client = TestClient(create_app(services=Services(scratch_layout)))
+    answer = client.post("/api/fourk/setup")
+    assert answer.status_code == 409 and "install Radarr first" in answer.json()["detail"]
 
 
 def test_sbx_setup(box, env_layout: Layout, monkeypatch, capsys) -> None:

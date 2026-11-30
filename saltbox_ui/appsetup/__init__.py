@@ -110,6 +110,12 @@ def _mark_running(found: Discovery) -> None:
                 service.installed = True
 
 
+def _restart_container(name: str) -> None:
+    from ..state.containers import container_action
+
+    container_action(name, "restart")
+
+
 class AppSetup:
     def __init__(
         self,
@@ -122,6 +128,7 @@ class AppSetup:
         container_reader: Callable[[str, str], str] | None = None,
         unit_dir: Path | None = None,
         systemctl: Callable[..., tuple[int, str]] | None = None,
+        restart: Callable[[str], None] | None = None,
     ):
         self.layout = layout
         self.log_reader = log_reader or docker_logs
@@ -131,6 +138,7 @@ class AppSetup:
         self.transport = transport
         self.resolver = resolver
         self.ensure_dir = ensure_dir
+        self.restart = restart or _restart_container
 
     def discover(self) -> Discovery:
         found = discover(self.layout)
@@ -149,6 +157,7 @@ class AppSetup:
             unit_dir=self.unit_dir,
             systemctl=self.systemctl,
             appdata=self.layout.appdata,
+            restart=self.restart,
         )
 
     def tasks(self) -> list[Task]:

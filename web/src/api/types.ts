@@ -455,6 +455,20 @@ export type SetupTask = { app: string; detail: string; id: string; status: Setup
 
 export type SetupResponse = { summary: Partial<Record<SetupStatus, number>>; tasks: SetupTask[] };
 
+/** The 4K library: a second Radarr (`radarr4k`) and whether it is connected. */
+export type FourK = {
+  /** Connect apps' steps for the 4K Radarr alone, once it runs. */
+  connect: SetupResponse | null;
+  folder: string;
+  installed: boolean;
+  instance: string;
+  /** Whether radarr4k is in Saltbox's `radarr_instances`. */
+  listed: boolean;
+  /** Whether the first Radarr is installed. */
+  radarr: boolean;
+  running: boolean;
+};
+
 export type AppLink = { name: string; purpose: string; url: string };
 
 export type HostStats = {

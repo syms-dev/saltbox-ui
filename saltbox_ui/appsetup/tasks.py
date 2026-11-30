@@ -15,19 +15,35 @@ from __future__ import annotations
 
 import configparser
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .. import safefs
+from .. import safefs, yamlio
 from . import vpnport
 from .discover import ARR_ROLES, Discovery, Service, arr_client
 from .http import Client, Response, SetupError, Transport
 
 MEDIA_ROOT = "/mnt/unionfs/Media"
 ROOT_FOLDERS = {"sonarr": "TV", "radarr": "Movies", "lidarr": "Music"}
+# An instance named "<role>4k" (radarr4k) is the 4K copy of the library, in "Movies-4K".
+FOURK = "4k"
+
+
+def root_folder_for(arr: Service) -> str | None:
+    """The media folder an instance keeps its library in; None for one we can't tell."""
+    if arr.role not in ROOT_FOLDERS:
+        return None
+    if arr.name == arr.role:
+        return f"{MEDIA_ROOT}/{ROOT_FOLDERS[arr.role]}"
+    if arr.name == f"{arr.role}{FOURK}":
+        return f"{MEDIA_ROOT}/{ROOT_FOLDERS[arr.role]}-4K"
+    return None
+
+
 TORRENTS = "/mnt/unionfs/downloads/torrents/qbittorrent"
 QBIT_PREFERENCES = {
     "save_path": f"{TORRENTS}/completed/",
@@ -209,6 +225,8 @@ class SetupContext:
     unit_dir: Path = Path("/etc/systemd/system")
     systemctl: Callable[..., tuple[int, str]] | None = None
     appdata: Path = Path("/opt")
+    # Restarts a container, for an app that reads its config only when it starts.
+    restart: Callable[[str], None] | None = None
     _qbit_cookie: str = field(default="", repr=False)
     _sab_servers: dict[str, int] = field(default_factory=dict, repr=False)
 
@@ -487,11 +505,11 @@ def qbit_folders_task(ctx: SetupContext, qbit: Service) -> Task:
 
 
 def root_folder_task(ctx: SetupContext, arr: Service) -> Task:
-    folder = f"{MEDIA_ROOT}/{ROOT_FOLDERS[arr.role]}"
+    folder = root_folder_for(arr) or ""
     title = "Root folder"
 
     def check() -> tuple[str, str]:
-        if arr.name != arr.role:
+        if not folder:
             return "manual", f"pick a root folder for {arr.name} yourself"
         folders = ctx.arr(arr).get("/rootfolder") or []
         if any(same_path(str(f.get("path", "")), folder) for f in folders):
@@ -586,6 +604,71 @@ def autoscan_task(ctx: SetupContext, arr: Service, autoscan: Service) -> Task:
         client.post("/notification", item)
 
     return Task(f"{arr.name}:autoscan", arr.role.capitalize(), "Autoscan webhook", check, apply)
+
+
+def autoscan_triggers(text: str, role: str) -> list[str]:
+    """The trigger names Autoscan's config has for an app role (``triggers.radarr``)."""
+    data = yamlio.load_plain_text(text) or {}
+    triggers = data.get("triggers") if isinstance(data, dict) else None
+    entries = triggers.get(role) if isinstance(triggers, dict) else None
+    return [str(e.get("name")) for e in entries or [] if isinstance(e, dict)]
+
+
+def add_autoscan_trigger(text: str, role: str, name: str) -> str:
+    """``text`` with a trigger for ``name`` at the role's priority; the rest of the file,
+    comments included, is kept. Path rewrites are not copied: they name the first
+    instance's folders."""
+    data = yamlio.load_text(text)
+    triggers = data.get("triggers") if data is not None else None
+    if triggers is None:
+        raise SetupError("Autoscan's config has no triggers section to add to")
+    entries = triggers.get(role)
+    priority = 2
+    if entries:
+        first = entries[0]
+        priority = first.get("priority", priority) if isinstance(first, dict) else priority
+    entry = yamlio.load_text(f"name: {name}\npriority: {int(priority)}\n")
+    if entries is None:
+        triggers[role] = yamlio.load_text(f"- name: {name}\n  priority: {int(priority)}\n")
+    else:
+        entries.append(entry)
+    return yamlio.dump_text(data)
+
+
+def autoscan_trigger_task(ctx: SetupContext, arr: Service, autoscan: Service) -> Task:
+    """Autoscan answers only the triggers its config lists, and Saltbox writes that config
+    once, when Autoscan is first installed: an instance added later has none."""
+    folder = ctx.appdata / autoscan.name
+
+    def read() -> str | None:
+        return safefs.read_text_or_none(folder / "config.yml", base=ctx.appdata)
+
+    def check() -> tuple[str, str]:
+        text = read()
+        if text is None:
+            return "done", "Saltbox writes Autoscan's config with every instance"
+        if arr.name in autoscan_triggers(text, arr.role):
+            return "done", f"Autoscan listens for {arr.name}"
+        return "todo", f"will add a {arr.name} trigger to Autoscan's config and restart Autoscan"
+
+    def apply() -> None:
+        with safefs.open_dir(folder) as directory:
+            text = safefs.read_text("config.yml", dir_fd=directory)
+            if arr.name in autoscan_triggers(text, arr.role):
+                return
+            changed = add_autoscan_trigger(text, arr.role, arr.name)
+            info = os.stat("config.yml", dir_fd=directory, follow_symlinks=False)
+            safefs.replace_file(
+                directory,
+                "config.yml",
+                changed.encode("utf-8"),
+                mode=info.st_mode & 0o777,
+                owner=(info.st_uid, info.st_gid),
+            )
+        if ctx.restart is not None:
+            ctx.restart(autoscan.name)  # it reads its config when it starts
+
+    return Task(f"{arr.name}:autoscan-trigger", "Autoscan", f"Trigger for {arr.name}", check, apply)
 
 
 def prowlarr_app_task(ctx: SetupContext, prowlarr: Service, arr: Service) -> Task:
@@ -1072,6 +1155,9 @@ def build_tasks(ctx: SetupContext) -> list[Task]:
                 )
             if autoscan:
                 tasks.append(autoscan_task(ctx, arr, autoscan))
+                config = ctx.appdata / autoscan.name / "config.yml"
+                if safefs.read_text_or_none(config, base=ctx.appdata) is not None:
+                    tasks.append(autoscan_trigger_task(ctx, arr, autoscan))
             tasks.append(
                 arr_settings_task(
                     ctx, arr, "mediamanagement", ARR_MEDIA_MANAGEMENT[role], "Media management"

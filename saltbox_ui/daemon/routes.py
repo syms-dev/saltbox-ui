@@ -1640,6 +1640,67 @@ def _setup_view(svc, tasks: list, reveal: bool) -> dict[str, Any]:
     return {"summary": summarize(tasks), "tasks": views}
 
 
+# -- 4K copies ---------------------------------------------------------------
+FOURK_INSTANCE = "radarr4k"
+
+
+def _fourk_tasks(request: Request, apply: bool) -> list:
+    """Connect apps' steps for the 4K instance alone (and SABnzbd's list of categories)."""
+    from ..appsetup.tasks import apply_all, check_all
+
+    tasks = [
+        task
+        for task in _app_setup(request).tasks()
+        if FOURK_INSTANCE in task.id.split(":") or task.id.endswith(":categories")
+    ]
+    return apply_all(tasks) if apply else check_all(tasks)
+
+
+@router.get("/fourk")
+def fourk(request: Request) -> dict[str, Any]:
+    """Where the 4K library stands: the second Radarr, and whether it is connected."""
+    from ..appsetup.tasks import MEDIA_ROOT, ROOT_FOLDERS
+
+    svc = services(request)
+    by_name = {c["name"]: c for c in _containers_or_none() or []}
+
+    def present(name: str) -> bool:
+        return name in by_name or (svc.layout.appdata / name).is_dir()
+
+    running = (by_name.get(FOURK_INSTANCE) or {}).get("status") == "running"
+    return {
+        "instance": FOURK_INSTANCE,
+        "folder": f"{MEDIA_ROOT}/{ROOT_FOLDERS['radarr']}-4K",
+        "radarr": present("radarr"),
+        "listed": FOURK_INSTANCE in svc.inventory.instances("radarr", ["radarr"]),
+        "installed": present(FOURK_INSTANCE),
+        "running": running,
+        "connect": _setup_view(svc, _fourk_tasks(request, apply=False), False) if running else None,
+    }
+
+
+@router.post("/fourk/setup")
+def fourk_setup(request: Request) -> dict[str, Any]:
+    """Add radarr4k to Saltbox's Radarr instances and install it (``sb install radarr``)."""
+    svc = services(request)
+    if not fourk(request)["radarr"]:
+        raise HTTPException(409, "install Radarr first: the 4K copy is a second Radarr")
+    instances = svc.inventory.instances("radarr", ["radarr"])
+    if FOURK_INSTANCE not in instances:
+        svc.inventory.update({"radarr_instances": [*instances, FOURK_INSTANCE]})
+    try:
+        job = svc.jobs.start("install", tags=["radarr"])
+    except JobRunning as error:
+        raise HTTPException(409, str(error)) from error
+    return _job_view(svc, job)
+
+
+@router.post("/fourk/connect")
+def fourk_connect(request: Request) -> dict[str, Any]:
+    """Connect the 4K Radarr: its folder, download clients, Prowlarr, Autoscan, settings."""
+    return _setup_view(services(request), _fourk_tasks(request, apply=True), False)
+
+
 # -- jobs ------------------------------------------------------------------
 class JobRequest(BaseModel):
     kind: str = "install"

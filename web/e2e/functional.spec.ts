@@ -599,6 +599,20 @@ test.describe('system and setup', () => {
     await expect(page.getByRole('row', { name: /plex/ })).toContainText('31.5% CPU');
   });
 
+  test('sets up a 4K Radarr after saying what it changes, as a job', async ({ page }) => {
+    await page.goto('/library');
+    const card = page.getByRole('region', { name: '4K copies' });
+    await expect(card).toContainText('/mnt/unionfs/Media/Movies-4K');
+    await card.getByRole('button', { name: 'Set up Radarr 4K' }).click();
+    const sure = dialog(page, 'Set up a 4K Radarr?');
+    await expect(sure).toContainText('Adds radarr4k to radarr_instances in your Saltbox inventory');
+    await sure.getByRole('button', { name: 'Set up Radarr 4K' }).click();
+    expect(await jobOutcome(page)).toBe('succeeded');
+    await expect(page.getByRole('log', { name: 'Job log' })).toContainText('install radarr');
+    await page.goto('/config/inventory');
+    await expect(page.getByLabel('File contents')).toContainText('radarr4k');
+  });
+
   test('sets up Recyclarr profiles and syncs them', async ({ page }) => {
     await page.goto('/library');
     const card = page.getByRole('region', { name: 'Quality profiles' });

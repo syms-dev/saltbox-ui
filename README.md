@@ -17,7 +17,8 @@ when you ask:
 - settings made through the apps' own APIs (Connect apps, seeding limits, disc
   images, and Prowlarr's app list when you uninstall something);
 - Recyclarr's two config files, a removed app's section in Unpackerr's config,
-  and an empty anchor file for Autoscan;
+  an empty anchor file for Autoscan, and a trigger in Autoscan's config for an
+  instance added after Autoscan (Saltbox writes that file only once);
 - two of the Doctor's fixes: adding `nofail` to a data drive's line in
   `/etc/fstab` (a copy of the old file is kept), and locking the empty
   folders underneath mount points with `chattr +i`;
