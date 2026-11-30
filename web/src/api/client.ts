@@ -32,6 +32,8 @@ export const API_ROUTES = {
   RECYCLARR_SYNC: '/recyclarr/sync',
   RECYCLARR_USAGE: '/recyclarr/usage',
   DISMISS: '/dismissals',
+  DOCTOR: '/doctor',
+  DOCTOR_FIX: '/doctor/fix',
   DISMISS_RESTORE: '/dismissals/restore',
   DRIVES: '/drives',
   EXPLAIN: '/explain',

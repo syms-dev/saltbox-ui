@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, CalendarDays, CircleCheck, Film, Play, Shield, Shie
 import { Link } from 'react-router-dom';
 
 import { useSeeding } from '../api/queries';
-import type { MediaSnapshot, UpcomingItem } from '../api/types';
+import type { MediaSnapshot, PlexSession, UpcomingItem } from '../api/types';
 import { StatusDot } from '../components/status-dot';
 import { formatBytes, formatDay, formatSpeed } from '../format';
 import type { Attention } from './home-attention';
@@ -186,6 +186,13 @@ function DownloadsCard({ media }: { media: MediaSnapshot }): React.ReactNode {
   );
 }
 
+/** Whether Plex converts a stream, and where: the GPU copes with 4K, the CPU often not. */
+export function converting(session: PlexSession): string {
+  if (session.hw === 'gpu') return ' · converting on the GPU';
+  if (session.hw === 'cpu') return ' · converting on the CPU';
+  return session.transcoding ? ' · converting' : '';
+}
+
 function PlayingCard({ plex }: { plex: NonNullable<MediaSnapshot['plex']> }): React.ReactNode {
   return (
     <section aria-labelledby="playing-title" className={`card ${styles['card']}`}>
@@ -206,7 +213,7 @@ function PlayingCard({ plex }: { plex: NonNullable<MediaSnapshot['plex']> }): Re
               <span className="small muted">
                 {session.user} on {session.player}
                 {session.state === 'paused' ? ' · paused' : ''}
-                {session.transcoding ? ' · transcoding' : ''}
+                {converting(session)}
               </span>
               <Bar percent={session.progress} />
             </li>

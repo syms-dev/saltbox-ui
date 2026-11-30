@@ -38,6 +38,10 @@
   border-left-color: var(--color-info);
 }
 
+.issue.danger {
+  border-left-color: var(--color-danger);
+}
+
 .head {
   align-items: center;
   display: flex;
@@ -57,6 +61,11 @@
 .problemBadge {
   background: var(--color-warn-soft);
   color: var(--color-warn);
+}
+
+.dangerBadge {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .minorBadge {

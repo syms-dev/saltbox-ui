@@ -34,6 +34,8 @@ import type {
   ReleaseNotes,
   SeedingStatus,
   SelfStatus,
+  Doctor,
+  DoctorFixResult,
   DriveHealth,
   ExplainStatus,
   Explanation,
@@ -407,6 +409,45 @@ export function useDismiss(): UseMutationResult<unknown, Error, DismissInput> {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['drives'] });
       void client.invalidateQueries({ queryKey: ['problems'] });
+      void client.invalidateQueries({ queryKey: ['doctor'] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.OVERVIEW] });
+    },
+  });
+}
+
+const DOCTOR_REFRESH_MS = 5 * 60_000;
+
+/** What the Doctor's checks find; the daemon keeps the answer for a minute. */
+export function useDoctor(): UseQueryResult<Doctor> {
+  return useQuery({
+    queryFn: ({ signal }) => apiFetch<Doctor>(API_ROUTES.DOCTOR, { signal }),
+    queryKey: ['doctor'],
+    refetchInterval: DOCTOR_REFRESH_MS,
+    staleTime: 60_000,
+  });
+}
+
+/** Run the Doctor's checks again now. */
+export function useRefreshDoctor(): UseMutationResult<Doctor, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<Doctor>(`${API_ROUTES.DOCTOR}?refresh=true`),
+    onSuccess: (data) => {
+      client.setQueryData(['doctor'], data);
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.OVERVIEW] });
+    },
+  });
+}
+
+/** Make the fix the Doctor offers for one finding. Some start a job (shown on Activity). */
+export function useFixDoctor(): UseMutationResult<DoctorFixResult, Error, string> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => apiPost<DoctorFixResult>(API_ROUTES.DOCTOR_FIX, { key }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['doctor'] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.OVERVIEW] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.JOBS] });
     },
   });
 }

@@ -19,6 +19,8 @@ real job runner, the built web app) on it. Only the outside world is faked:
 - a newer Saltbox UI is on offer until it has been "updated".
 - Claude Code is "installed and signed in", and gives one fixed explanation.
 - the last day of logs has one known error (Prowlarr) and one that repeats (Sonarr).
+- the Doctor finds Plex advertising an old address (fixed through the inventory
+  and a Plex job) and a network port linked at 100 Mb/s where both ends do 1 Gb/s.
 
 The Playwright suite in ``ui/web/e2e`` starts this as its web server.
 """
@@ -576,6 +578,55 @@ def fake_claude(args: list[str], stdin: str | None, timeout: float) -> tuple[int
     return 0, json.dumps({"type": "result", "result": json.dumps(answer), "is_error": False}), ""
 
 
+ETHTOOL_SLOW = (
+    "Settings for eth0:\n"
+    "\tSupported link modes:   100baseT/Full\n"
+    "\t                        1000baseT/Full\n"
+    "\tAdvertised link modes:  100baseT/Full\n"
+    "\t                        1000baseT/Full\n"
+    "\tLink partner advertised link modes:  100baseT/Full\n"
+    "\t                                     1000baseT/Full\n"
+    "\tSpeed: 100Mb/s\n"
+)
+
+
+def doctor_probe(root: Path, layout: Layout):
+    """What the Doctor reads: Plex advertises the address in the inventory (an old one
+    until the fix sets it), and eth0 runs at 100 Mb/s."""
+    from saltbox_ui.config import Inventory
+    from saltbox_ui.doctor.probe import Probe
+
+    net = root / "sys-net" / "eth0"
+    net.mkdir(parents=True)
+    (net / "speed").write_text("100\n")
+
+    def run(args: list[str]) -> tuple[int, str]:
+        match args:
+            case ["ip", "-j", "route", "show", "default"]:
+                return 0, json.dumps([{"dst": "default", "dev": "eth0"}])
+            case ["ip", "-j", "-4", "addr", "show", "dev", "eth0"]:
+                info = [{"family": "inet", "local": "192.168.1.34", "prefixlen": 24}]
+                return 0, json.dumps([{"ifname": "eth0", "addr_info": info}])
+            case ["docker", "inspect", "plex"]:
+                ip = Inventory(layout.inventory).get("plex_role_lan_ip") or "192.168.1.50"
+                env = [f"ADVERTISE_IP=http://{ip}:32400,https://plex.e2e.example:443"]
+                return 0, json.dumps([{"Config": {"Env": env}, "HostConfig": {}}])
+            case ["ethtool", "eth0"]:
+                return 0, ETHTOOL_SLOW
+        return 127, f"{args[0]} is not here"
+
+    plex = [{"name": "plex", "status": "running", "image_ref": "plexinc/pms-docker:latest"}]
+    nowhere = root / "nowhere"
+    return lambda: Probe(
+        run=run,
+        containers=lambda: plex,
+        sys_net=root / "sys-net",
+        fstab_path=nowhere,
+        nvidia_gpus=nowhere,
+        dev_dri=nowhere,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8790)
@@ -592,6 +643,7 @@ def main(argv: list[str] | None = None) -> int:
             token=args.token,
             web_dir=Path(args.web),
             tailscale_socket=str(Path(tmp) / "tailscale.sock"),
+            doctor_probe=doctor_probe(Path(tmp), layout),
         )
         # Ubuntu has updated the kernel and wants a restart; "restarting" leaves a note instead.
         flag = Path(tmp) / "reboot-required"

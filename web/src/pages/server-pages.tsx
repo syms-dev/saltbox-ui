@@ -5,6 +5,7 @@ import { Meter } from '../components/meter';
 import { ErrorMessage, Loading } from '../components/query-state';
 import { StatusDot } from '../components/status-dot';
 import { formatBytes } from '../format';
+import { DoctorCard } from './doctor-card';
 import { DrivesCard } from './drives-card';
 import { ProblemsCard } from './problems-card';
 import { BackupsCard, ResourcesCard, TailscaleCard } from './system-sections';
@@ -36,9 +37,12 @@ export function HealthPage(): React.ReactNode {
   const { reboot_required: reboot, units } = overview.data.host;
   return (
     <div className="stack">
-      <PageHead title="Health">Load, errors in the apps&apos; logs, drive health and Saltbox&apos;s services.</PageHead>
+      <PageHead title="Health">
+        Load, the Doctor&apos;s checks, errors in the apps&apos; logs, drive health and Saltbox&apos;s services.
+      </PageHead>
       {reboot ? <p className="note warn">Ubuntu installed updates that need a restart of the server.</p> : null}
       <ResourcesCard />
+      <DoctorCard />
       <ProblemsCard />
       <DrivesCard />
       <section aria-labelledby="services-title" className="card">

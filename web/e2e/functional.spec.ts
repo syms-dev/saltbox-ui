@@ -125,6 +125,43 @@ test.describe('home', () => {
     await expect(page.getByRole('region', { name: 'Drive health' }).getByRole('alert')).toBeVisible();
   });
 
+  test('the Doctor reports what it finds on Home and Health, and fixes it after asking', async ({ page }) => {
+    const plex = 'Plex advertises 192.168.1.50, but this server is now 192.168.1.34';
+    await page.goto('/');
+    const attention = page.getByRole('region', { name: 'Needs attention' });
+    await expect(attention).toContainText(plex, { timeout: 20_000 });
+    await attention.getByRole('listitem').filter({ hasText: plex }).getByRole('link', { name: 'See the fix' }).click();
+    await expect(page).toHaveURL(/\/health#doctor$/);
+    const doctor = page.getByRole('region', { name: 'Doctor' });
+    await expect(doctor).toBeInViewport();
+    await expect(doctor.getByRole('article')).toHaveCount(2);
+
+    // Found, with the evidence: nothing to click on a cable, so only a way to dismiss it.
+    const slow = doctor.getByRole('article', { name: /The network is running at 100 Mb\/s/ });
+    await expect(slow).toContainText('both ends can do 1 Gb/s');
+    await expect(slow).toContainText('eth0: linked at 100 Mb/s');
+    await expect(slow.getByRole('button')).toHaveCount(1);
+    await slow.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(doctor.getByRole('article')).toHaveCount(1);
+    await doctor.getByText('1 dismissed finding').click();
+    await doctor.getByRole('button', { name: 'Show again' }).click();
+    await expect(doctor.getByRole('article')).toHaveCount(2);
+
+    // The fix says exactly what it changes before it runs, then runs as a job.
+    const address = doctor.getByRole('article', { name: plex });
+    await expect(address).toContainText('ADVERTISE_IP=http://192.168.1.50:32400,https://plex.e2e.example:443');
+    await address.getByRole('button', { name: 'Advertise 192.168.1.34' }).click();
+    const sure = dialog(page, 'Advertise 192.168.1.34?');
+    await expect(sure).toContainText('plex_role_lan_ip: 192.168.1.34');
+    await expect(sure).toContainText('not forwarded to the internet');
+    await sure.getByRole('button', { name: 'Advertise 192.168.1.34' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'The fix is running' })).toBeVisible();
+    await expect(doctor.getByRole('article')).toHaveCount(1);
+    await expect(address).toHaveCount(0);
+    await page.goto('/activity');
+    await expect(page.getByText(/install.*plex/i).first()).toBeVisible();
+  });
+
   test('shows each recurring error as its own issue, fixes what it can and lets the rest be dismissed', async ({
     page,
   }) => {

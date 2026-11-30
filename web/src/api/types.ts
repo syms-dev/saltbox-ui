@@ -95,7 +95,33 @@ export type Overview = {
   install: { configs_present: boolean; installed: boolean; roles_with_facts: string[] };
   jobs: JobsStatus & { recent: Job[] };
   services: Service[];
+  /** Findings from the Doctor's last check that are not dismissed. */
+  doctor?: { open: number };
 };
+
+/** A change the Doctor can make; `confirm` says exactly what it does. */
+export type DoctorFix = { confirm: string; id: string; job: boolean; label: string };
+
+export type DoctorFinding = {
+  check: string;
+  detail: string;
+  dismissed: boolean;
+  evidence: string[];
+  fix: DoctorFix | null;
+  key: string;
+  severity: 'danger' | 'info' | 'warn';
+  title: string;
+};
+
+export type Doctor = {
+  checked_at: number;
+  checks: { id: string; title: string }[];
+  /** Checks that could not run, each with why. */
+  errors: string[];
+  findings: DoctorFinding[];
+};
+
+export type DoctorFixResult = { changed: string[]; fixed: string; job: Job | null };
 
 export type UpdateState = 'current' | 'unknown' | 'update';
 
@@ -539,6 +565,10 @@ export type PlexSession = {
   transcoding: boolean;
   type: string;
   user: string;
+  /** Where the video is converted: `gpu`, `cpu`, or `''` when it is not converted. */
+  hw?: '' | 'cpu' | 'gpu';
+  hw_decode?: string;
+  hw_encode?: string;
 };
 
 export type UpcomingItem = {

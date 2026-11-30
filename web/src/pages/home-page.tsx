@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom';
 
 import {
   useApps,
+  useDoctor,
   useDrives,
   useJobs,
   useMedia,
@@ -38,6 +39,7 @@ import { appHealth, hostOf } from '../lib/status';
 import { type Attention, type AttentionAction, attentionItems } from './home-attention';
 import { MediaRow, mediaAttention } from './home-media';
 import { selfAttention } from '../components/self-update';
+import { doctorAttention } from './doctor-card';
 import { driveAttention } from './drives-card';
 import styles from './home-page.module.css';
 import { problemAttention } from './problems-card';
@@ -49,6 +51,8 @@ const TONE_ICONS = {
   info: <Info aria-hidden="true" size={20} />,
   warn: <TriangleAlert aria-hidden="true" size={20} />,
 };
+
+const TONE_RANK = { danger: 0, info: 2, warn: 1 } as const;
 
 function ActionButton({ action }: { action: AttentionAction }): React.ReactNode {
   const containers = useContainerActions();
@@ -444,6 +448,7 @@ export function HomePage(): React.ReactNode {
   const media = useMedia();
   const problems = useProblems();
   const drives = useDrives();
+  const doctor = useDoctor();
   const self = useSelf();
   if (overview.isPending) return <Loading what="your server" />;
   if (overview.isError) return <ErrorMessage error={overview.error} prefix="Home" />;
@@ -456,7 +461,8 @@ export function HomePage(): React.ReactNode {
     ...attentionItems(data, all),
     ...problemAttention(problems.data),
     ...selfAttention(self.data),
-  ];
+    ...doctorAttention(doctor.data),
+  ].sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]); // the most pressing first; ties keep their order
   const urgent = attention.filter((item) => item.tone !== 'info').length;
   return (
     <div className="stack">

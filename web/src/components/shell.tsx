@@ -104,11 +104,11 @@ function useCounts(): Counts {
   const saltbox = (updates.data?.repos ?? []).some((repo) => repo.status === 'update') ? 1 : 0;
   const ui = self.data?.update_available === true ? 1 : 0;
   const down = (overview.data?.containers.unhealthy.length ?? 0) + (overview.data?.containers.stopped.length ?? 0);
-  return { health: down, updates: apps + saltbox + ui };
+  return { health: down + (overview.data?.doctor?.open ?? 0), updates: apps + saltbox + ui };
 }
 
 const COUNT_TITLES: Record<CountKey, (n: number) => string> = {
-  health: (n) => `${n} app${n === 1 ? '' : 's'} down or unhealthy`,
+  health: (n) => `${n} problem${n === 1 ? '' : 's'} on Health`,
   updates: (n) => `${n} update${n === 1 ? '' : 's'} available`,
 };
 
