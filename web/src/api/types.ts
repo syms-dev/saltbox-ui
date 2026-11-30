@@ -354,7 +354,8 @@ export type App = {
 };
 
 export type Field = {
-  help: string;
+  /** The comment lines above the setting in Saltbox's defaults, one per line. */
+  help: string[];
   hidden: boolean;
   hidden_reason: string | null;
   jinja: boolean;

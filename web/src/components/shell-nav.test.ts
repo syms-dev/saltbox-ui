@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isCurrent, NAV } from './shell';
+import { isCurrent, isCurrentTab, NAV } from './shell';
 
 describe('the menu', () => {
   it('marks the page being shown, with each app page under Installed', () => {
@@ -33,5 +33,15 @@ describe('the menu', () => {
       '/automation',
       '/config',
     ]);
+  });
+});
+
+describe('the phone bottom bar', () => {
+  it('lights Apps on Discover too, which has no tab of its own', () => {
+    expect(isCurrentTab('/apps', '/apps/discover')).toBe(true);
+    expect(isCurrentTab('/apps', '/apps/saltbox/sonarr')).toBe(true);
+    expect(isCurrentTab('/updates', '/apps/discover')).toBe(false);
+    // In the menu, Discover keeps its own entry.
+    expect(isCurrent('/apps', '/apps/discover')).toBe(false);
   });
 });

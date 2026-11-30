@@ -275,13 +275,14 @@ function InstanceUse({ use }: { use: ProfileUse }): React.ReactNode {
 }
 
 /** Recyclarr creates profiles and never assigns them: this shows whether anything uses them. */
-function ProfileUsage(): React.ReactNode {
+function ProfileUsage({ page }: { page: boolean }): React.ReactNode {
+  const Heading = page ? 'h2' : 'h3';
   const usage = useRecyclarrUsage(true);
   const instances = usage.data?.instances ?? [];
   if (usage.data === undefined || instances.length === 0) return null;
   return (
     <div className="stack-sm">
-      <h3 className={styles['flush']}>In use</h3>
+      <Heading className={styles['flush']}>In use</Heading>
       <p className="muted small">
         A sync creates the profiles in Sonarr and Radarr; it does not put any show or film on them. What you already
         have keeps its old profile until you move it, and new additions use whichever profile you pick when adding.
@@ -326,7 +327,7 @@ export function RecyclarrCard({ page = false }: { page?: boolean } = {}): React.
         ) : (
           <>
             <Editor key={JSON.stringify(recyclarr.data.selected)} status={recyclarr.data} />
-            <ProfileUsage />
+            <ProfileUsage page={page} />
           </>
         )}
       </section>

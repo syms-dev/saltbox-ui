@@ -131,7 +131,7 @@ function InstalledRow({ app }: { app: App }): React.ReactNode {
         )}
         {main === undefined ? null : (
           <button
-            aria-label={`Restart ${app.title}`}
+            aria-label={`${main.status === 'running' ? 'Restart' : 'Start'} ${app.title}`}
             className="small ghost icon"
             disabled={containers.pending}
             onClick={() => void containers.run(main.name, main.status === 'running' ? 'restart' : 'start')}

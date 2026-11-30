@@ -3,6 +3,33 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.7] — 2026-11-30
+
+The first part of the 0.6 revamp: every page was measured on a phone and a
+desktop, light and dark ([docs/ux/audit.md](docs/ux/audit.md)), and the rules the
+pages follow from now on are in [docs/ux/design-rules.md](docs/ux/design-rules.md).
+These are the fixes that apply everywhere.
+
+### Changed
+
+- **No text under 12 px** (there were 165 pieces on the phone pages): monospace was
+  drawn at 92 % of its surroundings, and section labels were 11.5 px.
+- **Every control at least 44 px tall on a touch screen**, filter and category chips
+  and checkbox rows included (45 were smaller); checkboxes no longer shrink next to
+  a long label.
+- **Links inside sentences are underlined**, so colour isn't the only sign; the
+  accessibility checker's 18 findings are down to none.
+- **A main button that can't be used looks unavailable** instead of a dimmer green.
+
+### Fixed
+
+- A setting's description on an app's Settings tab ran its lines together
+  ("authenticationbypasses").
+- On a phone, Discover lit up More in the bottom bar instead of Apps.
+- Automation pointed to a System page that no longer exists.
+- A stopped app's Start button on Apps was announced as "Restart".
+- Quality profiles skipped a heading level.
+
 ## [0.5.6] — 2026-11-30
 
 ### Added

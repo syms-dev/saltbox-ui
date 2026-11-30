@@ -35,6 +35,14 @@ export function defaultSource(field: Pick<Field, 'name' | 'raw' | 'value'>): str
   return field.raw.startsWith(prefix) ? field.raw.slice(prefix.length).trim() : field.raw;
 }
 
+/** A setting's comment, its lines joined into sentences ("External authentication" + "bypasses"). */
+export function helpText(help: string[] | string): string {
+  return (Array.isArray(help) ? help : [help])
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join(' ');
+}
+
 function formatValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
@@ -420,7 +428,7 @@ function DefaultsTable({ fields }: { fields: Field[] }): React.ReactNode {
   const [needle, setNeedle] = useState('');
   const shown = fields
     .filter((f) => showHidden || !f.hidden)
-    .filter((f) => `${f.name} ${f.help}`.toLowerCase().includes(needle.toLowerCase()));
+    .filter((f) => `${f.name} ${helpText(f.help)}`.toLowerCase().includes(needle.toLowerCase()));
   return (
     <section className="card">
       <div className="row">
@@ -454,7 +462,9 @@ function DefaultsTable({ fields }: { fields: Field[] }): React.ReactNode {
                 <td>
                   <code>{field.name}</code>
                   <div className="muted small">{field.section}</div>
-                  {field.help !== '' ? <div className={`muted ${styles['help']}`}>{field.help}</div> : null}
+                  {helpText(field.help) !== '' ? (
+                    <div className={`muted ${styles['help']}`}>{helpText(field.help)}</div>
+                  ) : null}
                 </td>
                 <td>
                   <code>{defaultSource(field)}</code>

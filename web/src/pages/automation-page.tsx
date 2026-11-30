@@ -190,7 +190,7 @@ function MaintenanceCard({ data }: { data: AutomationStatus }): React.ReactNode 
         </div>
         <p className="muted small">
           Saltbox itself is not updated here: <code>sb update</code> shows announcements and can ask about migrations,
-          so you start it yourself, from Home or System.
+          so you start it yourself, from Updates.
         </p>
       </div>
       <fieldset className={styles['events']}>

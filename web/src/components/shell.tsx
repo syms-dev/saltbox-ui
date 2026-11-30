@@ -93,6 +93,12 @@ export function isCurrent(to: string, path: string): boolean {
   return path === to || path.startsWith(`${to}/`);
 }
 
+/** Whether a bottom-bar tab is where you are: Apps covers Discover too (it has no tab of its own). */
+export function isCurrentTab(to: string, path: string): boolean {
+  if (to === '/apps') return path === '/apps' || path.startsWith('/apps/');
+  return isCurrent(to, path);
+}
+
 type Counts = Record<CountKey, number>;
 
 /** What each counted menu entry has waiting: updates to run, apps that are down. */
@@ -318,7 +324,7 @@ export function Shell(): React.ReactNode {
   }, [pathname]);
 
   const domain = meta.data?.domain ?? null;
-  const onTab = TABS.some((tab) => isCurrent(tab.to, pathname));
+  const onTab = TABS.some((tab) => isCurrentTab(tab.to, pathname));
 
   const searchButton = (
     <button className={styles['searchButton']} onClick={() => setSearching(true)} type="button">
@@ -394,7 +400,7 @@ export function Shell(): React.ReactNode {
 
       <nav aria-label="Main" className={styles['tabbar']}>
         {TABS.map((item) => {
-          const current = isCurrent(item.to, pathname);
+          const current = isCurrentTab(item.to, pathname);
           const count = item.count === undefined ? 0 : counts[item.count];
           return (
             <Link

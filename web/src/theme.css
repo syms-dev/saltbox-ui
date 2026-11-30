@@ -106,7 +106,7 @@
   --text-2xl: 1.75rem;
 
   /* Small mono labels: card titles, table heads, group names. */
-  --label-size: 0.71875rem;
+  --label-size: 0.75rem;
   --label-track: 0.08em;
 
   --motion-fast: 120ms;
@@ -180,6 +180,13 @@ a:hover {
   text-decoration: underline;
 }
 
+/* A link inside a sentence is underlined, so colour isn't the only sign (WCAG 1.4.1).
+   Links with a class are components (buttons, rows, navigation) and style themselves. */
+:is(p, li, dd, td, small, span, label, figcaption) > a:not([class]) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 h1,
 h2,
 h3 {
@@ -226,7 +233,8 @@ pre,
 kbd,
 .mono {
   font-family: var(--font-mono);
-  font-size: 0.92em;
+  /* Mono runs a little large, so it is set smaller, but never under 12 px. */
+  font-size: max(0.92em, 0.75rem);
 }
 
 kbd {
@@ -289,6 +297,14 @@ button:hover:not(:disabled),
 button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* A main button that can't be used looks plainly unavailable, not a dimmer green. */
+button.primary:disabled {
+  background: var(--color-surface-2);
+  border-color: var(--color-border);
+  color: var(--color-fg-muted);
+  opacity: 1;
 }
 
 button.primary,
@@ -359,9 +375,11 @@ textarea::placeholder {
 input[type='checkbox'],
 input[type='radio'] {
   accent-color: var(--color-accent);
-  height: 1rem;
+  /* Never squeezed by a long label next to it. */
+  flex-shrink: 0;
+  height: 1.125rem;
   min-height: auto;
-  width: 1rem;
+  width: 1.125rem;
 }
 
 input:hover:not(:disabled),
@@ -382,6 +400,14 @@ textarea:hover:not(:disabled) {
   button.small,
   .button.small,
   summary {
+    min-height: 2.75rem;
+  }
+
+  /* A checkbox or radio with its words is one row, big enough for a thumb. */
+  label:has(> input[type='checkbox'], > input[type='radio']) {
+    align-items: center;
+    display: flex;
+    gap: var(--space-2);
     min-height: 2.75rem;
   }
 
@@ -541,6 +567,12 @@ tr:last-child td {
   font-weight: 500;
   min-height: 2rem;
   padding: var(--space-1) var(--space-3);
+}
+
+@media (pointer: coarse) {
+  .chip {
+    min-height: 2.75rem;
+  }
 }
 
 .chip[aria-pressed='true'],
