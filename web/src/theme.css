@@ -390,6 +390,16 @@ textarea:hover:not(:disabled) {
 
 /* Fingers need bigger targets than pointers (44 px, Apple HIG / WCAG 2.5.5). */
 @media (pointer: coarse) {
+  /* Body text and form fields at 16 px on phones (QR readable-font-size): smaller
+     fields make iPhones zoom the page in when one is tapped. */
+  body,
+  input,
+  select,
+  textarea,
+  textarea.mono {
+    font-size: 1rem;
+  }
+
   button,
   .button,
   input:not([type='checkbox'], [type='radio']),

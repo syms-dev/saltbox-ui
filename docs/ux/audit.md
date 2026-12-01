@@ -1,9 +1,14 @@
 # UX audit, 0.6
 
 Every page was measured on a phone (Pixel 7) and a desktop (1440 wide), light and
-dark, with `web/scripts/ux-audit.cjs` against the end-to-end box, then reviewed from
-the screenshots against [design-rules.md](design-rules.md). The box's data is a
-deliberately busy server, so this also shows how pages cope when a lot is wrong.
+dark, with `web/scripts/ux-audit.cjs` against the end-to-end box, and three reviewers
+went through the screenshots against the UI/UX Pro Max skill's `quick-reference.md`
+rules. The skill's full workflow (design system, a guideline search per problem below,
+React guidance, Pre-Delivery Checklist) was run after this audit; its results are in
+[`design-system/saltbox-ui/`](../../design-system/saltbox-ui/MASTER.md) and
+[design-rules.md](design-rules.md), which now cite the skill rule behind each rule.
+The box's data is a deliberately busy server, so this also shows how pages cope when
+a lot is wrong.
 
 ## Measured (phone, dark)
 
