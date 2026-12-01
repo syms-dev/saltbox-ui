@@ -288,7 +288,8 @@ function UpcomingCard({ upcoming }: { upcoming: NonNullable<MediaSnapshot['upcom
 }
 
 /** The media row on Home; renders nothing on a server without media apps. */
-export function MediaRow({ media }: { media: MediaSnapshot | undefined }): React.ReactNode {
+/** `stale` is what to say when the snapshot stopped refreshing (rule 8); undefined while fresh. */
+export function MediaRow({ media, stale }: { media: MediaSnapshot | undefined; stale?: string }): React.ReactNode {
   if (media === undefined) return null;
   const vpnShown = media.vpn !== undefined && !(media.vpn.available && !media.vpn.configured);
   const upcomingShown =
@@ -316,6 +317,11 @@ export function MediaRow({ media }: { media: MediaSnapshot | undefined }): React
   return (
     <section aria-label="Media" className={styles['row']}>
       <h2 className="visually-hidden">Media</h2>
+      {stale === undefined ? null : (
+        <p className={`note warn small ${styles['stale']}`} role="status">
+          {stale}
+        </p>
+      )}
       {cards}
     </section>
   );

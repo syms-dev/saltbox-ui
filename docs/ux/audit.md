@@ -125,7 +125,7 @@ Fixed across the app first, then re-measured on every page (phone, dark):
 | Text under 12 px | 165 | 0 |
 | Controls under 44 px on a touch screen | 45 | 0 |
 | axe-core violations (all pages, phone and desktop, light and dark) | 18 | 0 |
-| Main buttons competing on one screen | 41 | 41: page by page, next |
+| Main buttons competing on one screen | 41 | 36: Home 6 → 1 (0.5.8); the other pages next |
 
 What it took: monospace text was set at 92 % of its surroundings, so a 12 px label in
 mono came out at 11 px; section labels were 11.5 px; the chip style came after the
@@ -135,3 +135,6 @@ than dim green, and checkbox rows are 44 px. Also fixed: a setting's description
 its comment lines run together ("authenticationbypasses"); the phone bar lit More on
 Discover; Automation pointed to a System page that no longer exists; a stopped app's
 Start button was announced as Restart.
+
+Home (#33) in 0.5.8: 5.3 → 2.5 screens on a phone, one main button; details in
+[`design-system/saltbox-ui/pages/home.md`](../../design-system/saltbox-ui/pages/home.md).

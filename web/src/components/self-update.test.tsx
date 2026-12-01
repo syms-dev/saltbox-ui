@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SelfStatus } from '../api/types';
 import { renderAt, stubApi } from '../test-utils';
-import { SelfUpdateCard, installedLine, newerLine, selfAttention } from './self-update';
+import { SelfUpdateCard, installedLine, newerLine } from './self-update';
 import { isOutdated } from './shell';
 
 function status(overrides: Partial<SelfStatus> = {}): SelfStatus {
@@ -39,21 +39,6 @@ describe('what the card says', () => {
     expect(newerLine(status({ update_available: false }))).toBe('Up to date.');
     const stuck = status({ can_update: false, detail: 'npm is not installed', update_available: false });
     expect(newerLine(stuck)).toBe('npm is not installed');
-  });
-
-  it('offers the update on Home only when there is one that can be applied', () => {
-    expect(selfAttention(undefined)).toEqual([]);
-    expect(selfAttention(status({ update_available: false }))).toEqual([]);
-    expect(selfAttention(status({ can_update: false }))).toEqual([]);
-    expect(selfAttention(WHEEL)).toEqual([
-      {
-        actions: [{ kind: 'selfUpdate', label: 'Update Saltbox UI' }],
-        detail: 'Version 0.2.0 is available.',
-        id: 'self-update',
-        title: 'Saltbox UI update available',
-        tone: 'info',
-      },
-    ]);
   });
 
   it('notices when the daemon serves a newer web app than this page', () => {

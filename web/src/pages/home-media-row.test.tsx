@@ -73,3 +73,21 @@ describe('Now playing', () => {
     expect(screen.getByText('Turn subtitles off, or choose a text (SRT) subtitle.')).toBeInTheDocument();
   });
 });
+
+describe('freshness', () => {
+  const media = withUpcoming({ available: true, errors: ['sonarr: timed out'], items: [] });
+
+  it('says nothing while the snapshot is fresh', async () => {
+    stubApi({});
+    renderAt(<MediaRow media={media} />);
+    expect(await screen.findByText('Could not read sonarr: timed out')).toBeInTheDocument();
+    expect(screen.queryByText(/not updated since/)).not.toBeInTheDocument();
+  });
+
+  it('says when it stopped refreshing, so old speeds are not read as live', async () => {
+    stubApi({});
+    renderAt(<MediaRow media={media} stale="Media: not updated since 3 minutes ago: is the server reachable?" />);
+    const note = await screen.findByText(/^Media: not updated since 3 minutes ago/);
+    expect(note).toHaveAttribute('role', 'status');
+  });
+});

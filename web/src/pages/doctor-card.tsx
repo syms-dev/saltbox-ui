@@ -29,9 +29,7 @@ export function openFindings(doctor: Doctor | undefined): DoctorFinding[] {
 /** Each open finding belongs on Home, with the way to its fix. */
 export function doctorAttention(doctor: Doctor | undefined): Attention[] {
   return openFindings(doctor).map((finding) => ({
-    actions: [
-      { kind: 'link' as const, label: finding.fix === null ? 'What to do' : 'See the fix', to: '/health#doctor' },
-    ],
+    actions: [{ kind: 'link' as const, label: 'How to fix', to: '/health#doctor' }],
     detail: finding.detail,
     id: `doctor:${finding.key}`,
     title: finding.title,

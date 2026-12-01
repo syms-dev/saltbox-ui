@@ -3,6 +3,32 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.8] — 2026-12-01
+
+Home, reworked (#33): the first page of the 0.6 revamp. On a phone it is 2.5 screens
+long instead of 5.3, with one main button instead of six. Measurements and the
+reasons for each change are in
+[design-system/saltbox-ui/pages/home.md](design-system/saltbox-ui/pages/home.md).
+
+### Changed
+
+- **The heading says how many problems need you** ("9 problems need you", or
+  "Everything is running") and when Home last heard from the server. If it stops
+  hearing, it says so instead of showing old numbers as current.
+- **The three most severe problems, then "Show N more".** Only the worst one's fix is
+  a filled button. Long details stop at two lines when the button opens the page
+  with the full text.
+- **Updates are one row**: "6 updates available: 4 apps, Saltbox, Saltbox UI", with
+  "Review updates". They are no longer mixed into the problems, and the count only
+  appears once it is complete.
+- **The four tiles line up**: label, value, meter, one line under it.
+- **Your apps shows only apps with a web page**; each tile opens the app. A status
+  shows only when an app isn't running fine, and long names wrap instead of being
+  cut off.
+- **Media cards say when they stopped refreshing.**
+- "Recent activity" is hidden when there is none.
+- Every problem's link reads "How to fix".
+
 ## [0.5.7] — 2026-11-30
 
 The first part of the 0.6 revamp: every page was measured on a phone and a

@@ -42,12 +42,30 @@
 }
 
 .item {
-  align-items: center;
+  align-items: start;
   border-bottom: 1px solid var(--color-border);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
+  column-gap: var(--space-3);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   padding: var(--space-3) 0;
+  row-gap: var(--space-2);
+}
+
+/* Actions sit in one place: their own row under the text on a phone, on the right on wider
+   screens; never wherever the text length happens to wrap them. */
+.itemActions {
+  grid-column: 2;
+}
+
+@media (min-width: 40rem) {
+  .item {
+    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .itemActions {
+    grid-column: 3;
+  }
 }
 
 .item:last-child {
@@ -83,23 +101,11 @@
 }
 
 /* -- layout --------------------------------------------------------------------- */
-.columns {
-  align-items: start;
-  display: grid;
-  gap: var(--space-6);
-  grid-template-columns: minmax(0, 1fr) 20rem;
-}
 
 @media (max-width: 80rem) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.rail {
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
 }
 
 .sectionHead {
@@ -160,10 +166,9 @@
 }
 
 .tileTitle {
+  /* wraps rather than cutting the name off (essential text is never truncated without a way to read it) */
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .tileOpen {
@@ -208,31 +213,6 @@
   padding: 0;
 }
 
-.ok,
-.due {
-  align-items: flex-start;
-  display: flex;
-  font-size: var(--text-sm);
-  gap: var(--space-2);
-}
-
-.ok {
-  color: var(--color-ok);
-}
-
-.due {
-  color: var(--color-info);
-}
-
-.diskLine {
-  align-items: baseline;
-  display: flex;
-  font-size: var(--text-sm);
-  gap: var(--space-2);
-  justify-content: space-between;
-  margin-bottom: var(--space-1);
-}
-
 .jobLine {
   align-items: center;
   display: flex;
@@ -267,6 +247,8 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   color: var(--color-fg);
+  /* One structure for every tile: label, value, bar, line; top-aligned so they line up. */
+  align-content: start;
   display: grid;
   gap: var(--space-1);
   min-width: 0;
@@ -280,7 +262,10 @@
 }
 
 .figureLabel {
+  align-items: center;
   color: var(--color-fg-muted);
+  display: flex;
+  justify-content: space-between;
   font-family: var(--font-head);
   font-size: var(--label-size);
   font-weight: 600;
@@ -323,9 +308,65 @@
     font-size: var(--text-lg);
     white-space: normal;
   }
+}
 
-  /* "/ 15.7 GiB" goes under the figure rather than off the edge. */
-  .figureValue small {
-    display: block;
+/* What needs you: its own card, the list and its "Show N more". */
+.problems {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.problems > button {
+  justify-self: start;
+}
+
+/* Updates: one row, the details on the Updates page. */
+.updatesRow {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.updatesIcon {
+  color: var(--color-info);
+  flex: none;
+}
+
+.updatesText {
+  flex: 1 1 12rem;
+  font-weight: 550;
+}
+
+/* The figures stopped refreshing: said in words, in the warning colour. */
+.stale {
+  color: var(--color-warn);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  /* Two apps a row on a phone: the launcher is a grid of icons, not a list. */
+  .launcher {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* One line of detail, two at most: the start stays, the rest is on the page the button opens
+   (and in the text a screen reader reads). */
+.clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }

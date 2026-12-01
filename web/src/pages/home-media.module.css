@@ -4,6 +4,11 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
 
+.stale {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .row:empty {
   display: none;
 }
@@ -79,11 +84,10 @@
 }
 
 .itemName {
+  /* titles and release names wrap: cut off, the episode or file could not be read anywhere */
   font-size: var(--text-sm);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .itemMeta {

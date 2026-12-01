@@ -1,5 +1,21 @@
+import type { Page } from '@playwright/test';
+
 import { E2E_TOKEN } from '../playwright.config';
 import { confirm, dialog, expect, jobOutcome, test } from './fixtures';
+
+/**
+ * Home shows the three most severe problems; this opens the rest ("Show N more"). Problems
+ * arrive from several requests, so the button can move as it is clicked: retry until open.
+ */
+async function showAllProblems(page: Page): Promise<void> {
+  const toggle = page
+    .getByRole('region', { name: 'Needs attention' })
+    .getByRole('button', { name: /^Show (\d+ more|fewer)$/ });
+  await expect(async () => {
+    if ((await toggle.getAttribute('aria-expanded', { timeout: 2_000 })) !== 'true') await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+}
 
 test.describe('daemon access', () => {
   // Node's fetch, not Playwright's request context, which carries the configured token.
@@ -28,19 +44,26 @@ test.describe('daemon access', () => {
 test.describe('home', () => {
   test('says what needs attention and launches apps', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(/need.* your attention/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(/problems? needs? you/);
+    await expect(page.getByText(/^Updated /)).toBeVisible(); // when Home last heard from the server
     const attention = page.getByRole('region', { name: 'Needs attention' });
+    // The most severe first, three of them, and only the first fix is a filled button.
+    await expect(attention.getByRole('listitem')).toHaveCount(3);
+    await expect(attention.locator('.primary')).toHaveCount(1);
+    await showAllProblems(page);
     await expect(attention).toContainText('Prowlarr is unhealthy');
     await expect(attention).toContainText('Dozzle is not running');
-    // The first visit starts the update check; the page refreshes when it lands.
-    await expect(attention).toContainText('4 app updates available', { timeout: 20_000 });
-    await expect(attention).toContainText('Saltbox update available');
+    // Updates are one row, not items in the list. The first visit starts the update check.
+    await expect(attention).not.toContainText('update available');
+    await expect(page.getByRole('region', { name: 'Updates' })).toContainText(
+      '6 updates available: 4 apps, Saltbox, Saltbox UI',
+      { timeout: 20_000 },
+    );
     const sonarr = page.getByRole('link', { name: 'Open Sonarr (sonarr.e2e.example)' });
     await expect(sonarr).toHaveAttribute('href', 'https://sonarr.e2e.example');
     await expect(sonarr).toHaveAttribute('target', '_blank');
-    await expect(page.getByRole('region', { name: 'Updates' })).toContainText(
-      '4 apps: Authelia, Gluetun, Sonarr 4.0.11.2680, Traefik Proxy',
-    );
+    // Apps without a web page are on Apps, not in the launcher.
+    await expect(page.getByRole('link', { name: /^Open Gluetun/ })).toHaveCount(0);
   });
 
   test('says which updates want a reboot and restarts the server on request', async ({ page }) => {
@@ -51,6 +74,7 @@ test.describe('home', () => {
     await expect(sidebar).toContainText('Saltbox UI');
     await expect(sidebar).toContainText(/Saltbox UI\s*\d+\.\d+\.\d+/);
     await expect(sidebar).not.toContainText('master');
+    await showAllProblems(page);
     const reboot = page
       .getByRole('region', { name: 'Needs attention' })
       .getByRole('listitem')
@@ -118,6 +142,7 @@ test.describe('home', () => {
     await expect(failing.getByRole('button', { name: 'Show on Home again' })).toBeVisible();
     await expect(drives).toContainText('1 of 3 drives is failing (dismissed)');
     await page.goto('/');
+    await showAllProblems(page);
     await expect(attention).toContainText('A reboot is pending');
     await expect(attention).not.toContainText('is failing its health check');
     await page.goto('/system#drives');
@@ -129,8 +154,9 @@ test.describe('home', () => {
     const plex = 'Plex advertises 192.168.1.50, but this server is now 192.168.1.34';
     await page.goto('/');
     const attention = page.getByRole('region', { name: 'Needs attention' });
+    await showAllProblems(page);
     await expect(attention).toContainText(plex, { timeout: 20_000 });
-    await attention.getByRole('listitem').filter({ hasText: plex }).getByRole('link', { name: 'See the fix' }).click();
+    await attention.getByRole('listitem').filter({ hasText: plex }).getByRole('link', { name: 'How to fix' }).click();
     await expect(page).toHaveURL(/\/health#doctor$/);
     const doctor = page.getByRole('region', { name: 'Doctor' });
     await expect(doctor).toBeInViewport();
@@ -167,10 +193,11 @@ test.describe('home', () => {
   }) => {
     await page.goto('/');
     const attention = page.getByRole('region', { name: 'Needs attention' });
+    await showAllProblems(page);
     await expect(attention).toContainText("An indexer is behind Cloudflare's bot check", { timeout: 20_000 });
     const held = attention.getByRole('listitem').filter({ hasText: 'Autoscan is holding back every scan' });
     await expect(held).toContainText('Autoscan logged it 3 times in the last day.');
-    await held.getByRole('link', { name: 'How to fix it' }).click();
+    await held.getByRole('link', { name: 'How to fix' }).click();
     await expect(page).toHaveURL(/\/health#problems$/);
     const problems = page.getByRole('region', { name: 'Problems in app logs' });
     await expect(problems).toBeInViewport();
@@ -231,6 +258,7 @@ test.describe('home', () => {
     await expect(problems.getByRole('article')).toHaveCount(2);
     await expect(anchor).toHaveCount(0);
     await page.goto('/');
+    await showAllProblems(page);
     await expect(attention).toContainText("An indexer is behind Cloudflare's bot check", { timeout: 20_000 });
     await expect(attention).not.toContainText('Autoscan is holding back every scan');
   });
@@ -247,19 +275,17 @@ test.describe('home', () => {
       await route.continue();
     });
     await page.goto('/');
-    const attention = page.getByRole('region', { name: 'Needs attention' });
-    const updates = attention.getByRole('listitem').filter({ hasText: 'app updates available' });
-    await expect(updates).toContainText('4 app updates available', { timeout: 20_000 });
-    await expect(updates).toContainText('Authelia, Gluetun, Sonarr, Traefik Proxy');
-    await expect(updates).not.toContainText('authelia-redis');
-    const hero = page.locator('header').filter({ hasText: /attention|Everything/ });
-    await expect(hero).not.toContainText('apps installed'); // not "0 apps installed" while it loads
+    await expect(page.getByRole('region', { name: 'Needs attention' })).toBeVisible();
+    const updates = page.getByRole('region', { name: 'Updates' });
+    // No count until the apps list is in, so it never shows a number it then changes.
+    await expect(updates).toHaveCount(0);
     release();
-    await expect(hero).toContainText('13 apps installed');
-    await expect(updates).toContainText('4 app updates available');
-    await expect(updates).toContainText('Authelia, Gluetun, Sonarr, Traefik Proxy');
+    await expect(updates).toContainText('6 updates available: 4 apps, Saltbox, Saltbox UI', { timeout: 20_000 });
+    await expect(updates).not.toContainText('authelia-redis');
+    await updates.getByRole('link', { name: 'Review updates' }).click();
+    await expect(page).toHaveURL(/\/updates$/);
 
-    await updates.getByRole('link', { name: 'Review' }).click();
+    await page.goto('/apps?show=updates');
     const list = page.getByRole('list', { name: 'Installed apps' });
     await expect(list.getByRole('listitem')).toHaveCount(4);
     const traefik = list.getByRole('listitem').filter({ hasText: 'Traefik Proxy' });
@@ -286,6 +312,7 @@ test.describe('home', () => {
   test('fixes an unhealthy app and a stopped one from the attention list', async ({ page }) => {
     await page.goto('/');
     const attention = page.getByRole('region', { name: 'Needs attention' });
+    await showAllProblems(page);
     await attention
       .getByRole('listitem')
       .filter({ hasText: 'Prowlarr is unhealthy' })
@@ -300,7 +327,7 @@ test.describe('home', () => {
       .getByRole('button', { name: 'Start' })
       .click();
     await expect(page.getByRole('status').getByText('dozzle started')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(/need.* your attention|Everything is running/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(/problems? needs? you|Everything is running/);
     await expect(page.getByText('Dozzle is not running')).toHaveCount(0);
   });
 
@@ -331,7 +358,7 @@ test.describe('navigation and search', () => {
       ['Backups', 'Backups'],
       ['Automation', 'Automation'],
       ['Config files', 'Config files'],
-      ['Home', /attention|Everything/],
+      ['Home', /needs? you|Everything is running/],
     ] as const) {
       await page
         .getByRole('navigation', { name: 'Main' })
@@ -844,11 +871,7 @@ test.describe('uninstall', () => {
 test.describe('updating Saltbox UI itself', () => {
   test('offers the update on Home, runs it as a job with a log, and then has nothing newer', async ({ page }) => {
     await page.goto('/');
-    const offer = page
-      .getByRole('region', { name: 'Needs attention' })
-      .getByRole('listitem')
-      .filter({ hasText: 'Saltbox UI update available' });
-    await expect(offer).toContainText('New commits are available (2222222).');
+    await expect(page.getByRole('region', { name: 'Updates' })).toContainText('Saltbox UI', { timeout: 20_000 });
 
     // A mark beside the version in the sidebar says so on every page, and leads to the update.
     const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
@@ -871,7 +894,8 @@ test.describe('updating Saltbox UI itself', () => {
     await expect(after.getByRole('button', { name: 'Update Saltbox UI' })).toBeDisabled();
     await page.goto('/');
     await expect(page.getByRole('region', { name: 'Needs attention' })).toBeVisible();
-    await expect(page.getByText('Saltbox UI update available')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Updates' })).toContainText('Saltbox', { timeout: 20_000 });
+    await expect(page.getByRole('region', { name: 'Updates' })).not.toContainText('Saltbox UI');
     await expect(
       page.getByRole('complementary', { name: 'Sidebar' }).getByRole('link', { name: /Update available/ }),
     ).toHaveCount(0);

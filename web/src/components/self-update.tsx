@@ -4,7 +4,6 @@ import { useLocation } from 'react-router-dom';
 import { useCheckSelf, useJobs, useSelf } from '../api/queries';
 import type { SelfStatus } from '../api/types';
 import { useJobActions } from '../lib/actions';
-import type { Attention } from '../pages/home-attention';
 import styles from './saltbox-updates.module.css';
 
 /** What is installed, in one line: "0.1.0, from a source checkout at abc1234". */
@@ -20,20 +19,6 @@ export function newerLine(status: SelfStatus): string {
   if (status.mode === 'wheel') return `Version ${status.latest?.version ?? '?'} is available.`;
   const commit = status.source?.remote_commit ?? '';
   return `New commits are available${commit === '' ? '' : ` (${commit})`}.`;
-}
-
-/** A newer version of this app is one more thing Home can offer to do. */
-export function selfAttention(status: SelfStatus | undefined): Attention[] {
-  if (status === undefined || !status.update_available || !status.can_update) return [];
-  return [
-    {
-      actions: [{ kind: 'selfUpdate', label: 'Update Saltbox UI' }],
-      detail: newerLine(status),
-      id: 'self-update',
-      title: 'Saltbox UI update available',
-      tone: 'info',
-    },
-  ];
 }
 
 /** This app's own version, and the button that updates it. */

@@ -54,7 +54,7 @@ describe('doctorAttention', () => {
     const items = doctorAttention(doctor([PLEX, SLOW]));
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ id: `doctor:${PLEX.key}`, title: PLEX.title, tone: 'warn' });
-    expect(items[0]?.actions[0]).toMatchObject({ label: 'See the fix', to: '/health#doctor' });
+    expect(items[0]?.actions[0]).toMatchObject({ label: 'How to fix', to: '/health#doctor' });
     expect(doctorAttention(undefined)).toEqual([]);
   });
 });

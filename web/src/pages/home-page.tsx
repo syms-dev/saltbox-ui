@@ -1,14 +1,15 @@
 import {
   ArrowUpCircle,
   CircleAlert,
+  ChevronRight,
   CircleCheck,
   ExternalLink,
   Info,
-  LoaderCircle,
   PackagePlus,
   Star,
   TriangleAlert,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import {
@@ -26,7 +27,6 @@ import {
 } from '../api/queries';
 import type { App, Job } from '../api/types';
 import { AppAvatar } from '../components/app-avatar';
-import { updateVersions } from '../components/app-links';
 import { useToast } from '../components/feedback';
 import { Meter } from '../components/meter';
 import { ErrorMessage, Loading } from '../components/query-state';
@@ -38,7 +38,6 @@ import { usePins } from '../lib/pins';
 import { appHealth, hostOf } from '../lib/status';
 import { type Attention, type AttentionAction, attentionItems } from './home-attention';
 import { MediaRow, mediaAttention } from './home-media';
-import { selfAttention } from '../components/self-update';
 import { doctorAttention } from './doctor-card';
 import { driveAttention } from './drives-card';
 import styles from './home-page.module.css';
@@ -54,7 +53,8 @@ const TONE_ICONS = {
 
 const TONE_RANK = { danger: 0, info: 2, warn: 1 } as const;
 
-function ActionButton({ action }: { action: AttentionAction }): React.ReactNode {
+function ActionButton({ action, primary = false }: { action: AttentionAction; primary?: boolean }): React.ReactNode {
+  const tone = primary ? 'small primary' : 'small';
   const containers = useContainerActions();
   const jobs = useJobActions();
   const start = useStartJob();
@@ -65,7 +65,7 @@ function ActionButton({ action }: { action: AttentionAction }): React.ReactNode 
     case 'link':
     case 'logs':
       return (
-        <Link className="button small" to={action.to}>
+        <Link className={`button ${tone}`} to={action.to}>
           {action.label}
         </Link>
       );
@@ -73,7 +73,7 @@ function ActionButton({ action }: { action: AttentionAction }): React.ReactNode 
     case 'start':
       return (
         <button
-          className="small primary"
+          className={tone}
           disabled={containers.pending}
           onClick={() => void containers.run(action.container, action.kind)}
           type="button"
@@ -83,36 +83,31 @@ function ActionButton({ action }: { action: AttentionAction }): React.ReactNode 
       );
     case 'update':
       return (
-        <button className="small primary" disabled={busy} onClick={() => void jobs.updateApp(action.app)} type="button">
+        <button className={tone} disabled={busy} onClick={() => void jobs.updateApp(action.app)} type="button">
           {action.label}
         </button>
       );
     case 'updateAll':
       return (
-        <button
-          className="small primary"
-          disabled={busy}
-          onClick={() => void jobs.updateAll(action.apps)}
-          type="button"
-        >
+        <button className={tone} disabled={busy} onClick={() => void jobs.updateAll(action.apps)} type="button">
           {action.label}
         </button>
       );
     case 'selfUpdate':
       return (
-        <button className="small primary" disabled={busy} onClick={() => void jobs.updateSelf()} type="button">
+        <button className={tone} disabled={busy} onClick={() => void jobs.updateSelf()} type="button">
           {action.label}
         </button>
       );
     case 'reboot':
       return (
-        <button className="small" onClick={() => void jobs.reboot()} type="button">
+        <button className={tone} onClick={() => void jobs.reboot()} type="button">
           {action.label}
         </button>
       );
     case 'sbUpdate':
       return (
-        <button className="small primary" onClick={() => void jobs.updateSaltbox()} type="button">
+        <button className={tone} onClick={() => void jobs.updateSaltbox()} type="button">
           {action.label}
         </button>
       );
@@ -121,7 +116,7 @@ function ActionButton({ action }: { action: AttentionAction }): React.ReactNode 
       if (job === undefined || job.kind === 'validate') return null;
       return (
         <button
-          className="small"
+          className={tone}
           disabled={start.isPending || recent.data?.busy === true}
           onClick={() =>
             start.mutate(
@@ -142,31 +137,63 @@ function ActionButton({ action }: { action: AttentionAction }): React.ReactNode 
   }
 }
 
-function AttentionList({ items }: { items: Attention[] }): React.ReactNode {
+/** How many problems Home shows before "Show N more". */
+const PROBLEMS_SHOWN = 3;
+
+/**
+ * What needs you, the most severe first: a few, one line each, then "Show N more".
+ * Only the top problem's fix is a filled button (one main action per screen).
+ */
+export function ProblemList({ items }: { items: Attention[] }): React.ReactNode {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, PROBLEMS_SHOWN);
+  const hidden = items.length - shown.length;
   return (
-    <ul className={styles['attention']}>
-      {items.map((item) => (
-        <li className={`${styles['item']} ${styles[item.tone]}`} key={item.id}>
-          <span className={styles['itemIcon']}>{TONE_ICONS[item.tone]}</span>
-          <div className={styles['itemText']}>
-            <strong>{item.title}</strong>
-            {item.detail === undefined ? null : <span className="muted small">{item.detail}</span>}
-          </div>
-          {item.actions.length === 0 ? null : (
-            <div className={styles['itemActions']}>
-              {item.actions.map((action) => (
-                <ActionButton action={action} key={`${action.kind}:${action.label}`} />
-              ))}
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
+    <section aria-labelledby="problems-title" className={styles['problems']}>
+      <h2 className="visually-hidden" id="problems-title">
+        Needs attention
+      </h2>
+      <ul aria-label="Problems" className={styles['attention']}>
+        {shown.map((item, index) => {
+          // Two lines at most, with an ellipsis, when the full story is on the page the action opens.
+          const opensPage = item.actions.some((action) => action.kind === 'link' || action.kind === 'logs');
+          return (
+            <li className={`${styles['item']} ${styles[item.tone]}`} key={item.id}>
+              <span className={styles['itemIcon']}>{TONE_ICONS[item.tone]}</span>
+              <div className={styles['itemText']}>
+                <strong>{item.title}</strong>
+                {item.detail === undefined ? null : (
+                  <span className={`muted small ${opensPage ? styles['clamp'] : ''}`}>{item.detail}</span>
+                )}
+              </div>
+              {item.actions.length === 0 ? null : (
+                <div className={styles['itemActions']}>
+                  {item.actions.map((action, at) => (
+                    <ActionButton
+                      action={action}
+                      key={`${action.kind}:${action.label}`}
+                      primary={index === 0 && at === 0}
+                    />
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {hidden > 0 || all ? (
+        <button aria-expanded={all} className="ghost" onClick={() => setAll((value) => !value)} type="button">
+          {all ? 'Show fewer' : `Show ${hidden} more`}
+        </button>
+      ) : null}
+    </section>
   );
 }
 
-function Launcher({ apps }: { apps: App[] }): React.ReactNode {
+/** Apps you open in the browser, pinned first; apps without a web page are on Apps. */
+function Launcher({ apps: installed }: { apps: App[] }): React.ReactNode {
   const { isPinned, toggle } = usePins();
+  const apps = installed.filter((app) => app.urls.length > 0);
   const id = (app: App): string => `${app.repo}/${app.role}`;
   const sorted = [...apps].sort(
     (a, b) => Number(isPinned(id(b))) - Number(isPinned(id(a))) || a.title.localeCompare(b.title),
@@ -175,7 +202,6 @@ function Launcher({ apps }: { apps: App[] }): React.ReactNode {
     <section aria-labelledby="launcher-title">
       <div className={styles['sectionHead']}>
         <h2 id="launcher-title">Your apps</h2>
-        <span className="muted small">Star the ones you use most to keep them first.</span>
         <span className="spacer" />
         <Link className="button small ghost" to="/apps/discover">
           <PackagePlus aria-hidden="true" size={16} /> Add apps
@@ -183,7 +209,7 @@ function Launcher({ apps }: { apps: App[] }): React.ReactNode {
       </div>
       {apps.length === 0 ? (
         <div className="card empty">
-          <p>No apps installed yet.</p>
+          <p>No app with a web page is installed yet.</p>
           <Link className="button primary" to="/apps/discover">
             Browse the catalog
           </Link>
@@ -191,7 +217,7 @@ function Launcher({ apps }: { apps: App[] }): React.ReactNode {
       ) : (
         <ul className={styles['launcher']}>
           {sorted.map((app) => {
-            const url = app.urls[0];
+            const url = app.urls[0] ?? '';
             const health = appHealth(app);
             const pinned = isPinned(id(app));
             const body = (
@@ -199,31 +225,23 @@ function Launcher({ apps }: { apps: App[] }): React.ReactNode {
                 <AppAvatar role={app.role} title={app.title} />
                 <span className={styles['tileText']}>
                   <span className={styles['tileTitle']}>{app.title}</span>
-                  <StatusDot health={health} />
+                  {health.tone === 'ok' ? null : <StatusDot health={health} />}
                 </span>
-                {url === undefined ? null : (
-                  <ExternalLink aria-hidden="true" className={styles['tileOpen']} size={14} />
-                )}
+                <ExternalLink aria-hidden="true" className={styles['tileOpen']} size={14} />
               </>
             );
             return (
               <li className={styles['tileWrap']} key={id(app)}>
-                {url === undefined ? (
-                  <Link className={styles['tile']} to={`/apps/${app.repo}/${app.role}`}>
-                    {body}
-                  </Link>
-                ) : (
-                  <a
-                    aria-label={`Open ${app.title} (${hostOf(url)})`}
-                    className={styles['tile']}
-                    href={url}
-                    rel="noreferrer"
-                    target="_blank"
-                    title={hostOf(url)}
-                  >
-                    {body}
-                  </a>
-                )}
+                <a
+                  aria-label={`Open ${app.title} (${hostOf(url)})`}
+                  className={styles['tile']}
+                  href={url}
+                  rel="noreferrer"
+                  target="_blank"
+                  title={hostOf(url)}
+                >
+                  {body}
+                </a>
                 <button
                   aria-label={pinned ? `Unpin ${app.title}` : `Pin ${app.title}`}
                   aria-pressed={pinned}
@@ -242,78 +260,35 @@ function Launcher({ apps }: { apps: App[] }): React.ReactNode {
   );
 }
 
-function UpdatesCard({ apps }: { apps: App[] }): React.ReactNode {
+/** "6 updates available: 4 apps, Saltbox, Saltbox UI": one row, the details on Updates. */
+export function updatesLine(apps: number, saltbox: boolean, self: boolean): string | null {
+  const parts = [
+    apps > 0 ? `${apps} app${apps === 1 ? '' : 's'}` : '',
+    saltbox ? 'Saltbox' : '',
+    self ? 'Saltbox UI' : '',
+  ].filter((part) => part !== '');
+  const total = apps + Number(saltbox) + Number(self);
+  if (total === 0) return null;
+  return `${total} update${total === 1 ? '' : 's'} available: ${parts.join(', ')}`;
+}
+
+function UpdatesRow({ apps }: { apps: App[] | undefined }): React.ReactNode {
   const updates = useUpdates();
-  const actions = useJobActions();
-  const busy = useJobs().data?.busy ?? false;
-  const pending = apps.filter((app) => app.update_available);
-  const repos = updates.data?.repos ?? [];
-  const behind = repos.filter((repo) => repo.status === 'update');
+  const self = useSelf();
+  if (apps === undefined) return null; // no count at all rather than a wrong one while apps load
+  const line = updatesLine(
+    apps.filter((app) => app.update_available).length,
+    (updates.data?.repos ?? []).some((repo) => repo.status === 'update'),
+    self.data?.update_available === true,
+  );
+  if (line === null) return null;
   return (
-    <section aria-labelledby="updates-title" className="card">
-      <div className={styles['sectionHead']}>
-        <h2 id="updates-title">Updates</h2>
-        <span className="spacer" />
-        <Link className="small" to="/updates">
-          All updates
-        </Link>
-      </div>
-      {updates.data?.running === true ? (
-        <p className="muted small">
-          <LoaderCircle className="spin" size={14} /> Checking…
-        </p>
-      ) : (
-        <p className="muted small">
-          {updates.data?.checked_at == null ? 'Not checked yet' : `Checked ${formatRelative(updates.data.checked_at)}`}
-        </p>
-      )}
-      <ul className={styles['plain']}>
-        <li>
-          {pending.length === 0 ? (
-            <span className={styles['ok']}>
-              <CircleCheck aria-hidden="true" size={16} /> Apps are up to date
-            </span>
-          ) : (
-            <span className={styles['due']}>
-              <ArrowUpCircle aria-hidden="true" size={16} /> {pending.length} app{pending.length === 1 ? '' : 's'}:{' '}
-              {pending
-                .map((a) => {
-                  const versions = updateVersions(a);
-                  return versions === null ? a.title : `${a.title} ${versions.to}`;
-                })
-                .join(', ')}
-            </span>
-          )}
-        </li>
-        <li>
-          {behind.length === 0 ? (
-            <span className={styles['ok']}>
-              <CircleCheck aria-hidden="true" size={16} /> Saltbox is up to date
-            </span>
-          ) : (
-            <span className={styles['due']}>
-              <ArrowUpCircle aria-hidden="true" size={16} /> Saltbox has new commits
-            </span>
-          )}
-        </li>
-      </ul>
-      <div className="row">
-        {pending.length > 0 ? (
-          <button
-            className="small primary"
-            disabled={busy}
-            onClick={() => void actions.updateAll(pending)}
-            type="button"
-          >
-            Update apps
-          </button>
-        ) : null}
-        {behind.length > 0 ? (
-          <button className="small" disabled={busy} onClick={() => void actions.updateSaltbox()} type="button">
-            Run sb update
-          </button>
-        ) : null}
-      </div>
+    <section aria-label="Updates" className={styles['updatesRow']}>
+      <ArrowUpCircle aria-hidden="true" className={styles['updatesIcon']} size={20} />
+      <span className={styles['updatesText']}>{line}</span>
+      <Link className="button small" to="/updates">
+        Review updates
+      </Link>
     </section>
   );
 }
@@ -327,7 +302,9 @@ type FigureProps = { children?: React.ReactNode; label: string; to: string; valu
 function Figure({ children, label, to, value }: FigureProps): React.ReactNode {
   return (
     <Link className={styles['figure']} to={to}>
-      <span className={styles['figureLabel']}>{label}</span>
+      <span className={styles['figureLabel']}>
+        {label} <ChevronRight aria-hidden="true" size={14} />
+      </span>
       <span className={styles['figureValue']}>{value}</span>
       {children}
     </Link>
@@ -362,45 +339,28 @@ function ServerStrip(): React.ReactNode {
       </Figure>
       <Figure label="CPU" to="/health" value={cpu === null ? '…' : `${Math.round(cpu)}%`}>
         {cpu === null ? null : <Meter label={`CPU ${Math.round(cpu)}% busy`} percent={Math.round(cpu)} />}
-        {iowait !== null && iowait >= IOWAIT_NOTE ? (
-          <span className={styles['figureSub']}>{Math.round(iowait)}% waiting on disks</span>
-        ) : null}
+        <span className={styles['figureSub']}>
+          {iowait !== null && iowait >= IOWAIT_NOTE ? `${Math.round(iowait)}% waiting on disks` : 'busy'}
+        </span>
       </Figure>
-      <Figure
-        label="Memory"
-        to="/health"
-        value={
-          host === undefined ? (
-            '…'
-          ) : (
-            <>
-              {formatBytes(host.memory_used)} <small>/ {formatBytes(host.memory_total)}</small>
-            </>
-          )
-        }
-      >
+      <Figure label="Memory" to="/health" value={memory === null ? '…' : `${Math.round(memory)}%`}>
         {memory === null ? null : <Meter label={`Memory ${Math.round(memory)}% used`} percent={Math.round(memory)} />}
+        {host === undefined ? null : (
+          <span className={styles['figureSub']}>
+            {formatBytes(host.memory_used)} of {formatBytes(host.memory_total)}
+          </span>
+        )}
       </Figure>
-      <Figure
-        label="Storage"
-        to="/storage"
-        value={
-          disk === undefined ? (
-            '…'
-          ) : (
-            <>
-              {disk.percent}% <small>of {formatBytes(disk.total)}</small>
-            </>
-          )
-        }
-      >
+      <Figure label="Storage" to="/storage" value={disk === undefined ? '…' : `${disk.percent}%`}>
         {disk === undefined ? null : <Meter label={`${disk.path} ${disk.percent}% used`} percent={disk.percent} />}
+        {disk === undefined ? null : <span className={styles['figureSub']}>of {formatBytes(disk.total)}</span>}
       </Figure>
     </section>
   );
 }
 
 function ActivityCard({ jobs }: { jobs: Job[] }): React.ReactNode {
+  if (jobs.length === 0) return null; // an empty card says nothing on a dashboard
   return (
     <section aria-labelledby="activity-title" className="card">
       <div className={styles['sectionHead']}>
@@ -410,11 +370,9 @@ function ActivityCard({ jobs }: { jobs: Job[] }): React.ReactNode {
           All
         </Link>
       </div>
-      {jobs.length === 0 ? (
-        <p className="muted small">Nothing has run from here yet.</p>
-      ) : (
+      {
         <ul className={styles['plain']}>
-          {jobs.slice(0, 5).map((job) => (
+          {jobs.slice(0, 3).map((job) => (
             <li className={styles['jobLine']} key={job.id}>
               <StatusDot
                 health={{
@@ -437,9 +395,21 @@ function ActivityCard({ jobs }: { jobs: Job[] }): React.ReactNode {
             </li>
           ))}
         </ul>
-      )}
+      }
     </section>
   );
+}
+
+/** The overview refreshes every 15 s; after three misses the figures are called out of date. */
+const STALE_AFTER_MS = 45_000;
+
+/** When Home last heard from the server, and whether that is too long ago. */
+export function freshness(updatedAt: number, now: number): { label: string; stale: boolean } {
+  const stale = updatedAt > 0 && now - updatedAt > STALE_AFTER_MS;
+  const when = formatRelative(updatedAt / 1000, now); // it takes seconds; React Query gives milliseconds
+  return stale
+    ? { label: `Not updated since ${when}: is the server reachable?`, stale }
+    : { label: `Updated ${when}`, stale };
 }
 
 export function HomePage(): React.ReactNode {
@@ -449,57 +419,63 @@ export function HomePage(): React.ReactNode {
   const problems = useProblems();
   const drives = useDrives();
   const doctor = useDoctor();
-  const self = useSelf();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
   if (overview.isPending) return <Loading what="your server" />;
   if (overview.isError) return <ErrorMessage error={overview.error} prefix="Home" />;
   const data = overview.data;
-  const all = apps.data ?? [];
-  const installed = all.filter((app) => app.installed);
-  const attention = [
+  const installed = (apps.data ?? []).filter((app) => app.installed);
+  // Problems only: updates (the "info" items) are one row of their own below.
+  const needs = [
     ...driveAttention(drives.data),
     ...mediaAttention(media.data),
-    ...attentionItems(data, all),
+    ...attentionItems(data, apps.data ?? []),
     ...problemAttention(problems.data),
-    ...selfAttention(self.data),
     ...doctorAttention(doctor.data),
-  ].sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]); // the most pressing first; ties keep their order
-  const urgent = attention.filter((item) => item.tone !== 'info').length;
+  ]
+    .filter((item) => item.tone !== 'info')
+    .sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]); // the most severe first; ties keep their order
+  const fresh = freshness(overview.dataUpdatedAt, now);
+  const mediaFresh = freshness(media.dataUpdatedAt, now);
   return (
     <div className="stack">
       <header className={styles['hero']}>
-        <div className={`${styles['heroIcon']} ${urgent > 0 ? styles['heroBad'] : styles['heroGood']}`}>
-          {urgent > 0 ? <CircleAlert size={28} /> : <CircleCheck size={28} />}
+        <div className={`${styles['heroIcon']} ${needs.length > 0 ? styles['heroBad'] : styles['heroGood']}`}>
+          {needs.length > 0 ? (
+            <CircleAlert aria-hidden="true" size={28} />
+          ) : (
+            <CircleCheck aria-hidden="true" size={28} />
+          )}
         </div>
         <div>
           <h1 className={styles['heroTitle']}>
-            {urgent > 0
-              ? `${urgent} thing${urgent === 1 ? '' : 's'} need${urgent === 1 ? 's' : ''} your attention`
+            {needs.length > 0
+              ? `${needs.length} problem${needs.length === 1 ? ' needs' : 's need'} you`
               : 'Everything is running'}
           </h1>
-          <p className="muted">
-            {apps.data === undefined ? 'Reading your apps…' : `${installed.length} apps installed`}
-            {urgent > 0 ? ' · the most pressing first' : ''}
+          <p className={fresh.stale ? styles['stale'] : 'muted small'} role={fresh.stale ? 'status' : undefined}>
+            {fresh.label}
           </p>
         </div>
       </header>
 
       <ServerStrip />
 
-      {attention.length === 0 ? null : (
-        <section aria-label="Needs attention" className="card">
-          <AttentionList items={attention} />
-        </section>
-      )}
+      {needs.length === 0 ? null : <ProblemList items={needs} />}
 
-      <MediaRow media={media.data} />
+      <UpdatesRow apps={apps.data === undefined ? undefined : installed} />
 
-      <div className={styles['columns']}>
-        <Launcher apps={installed} />
-        <aside className={styles['rail']}>
-          <UpdatesCard apps={installed} />
-          <ActivityCard jobs={data.jobs.recent} />
-        </aside>
-      </div>
+      <MediaRow
+        media={media.data}
+        {...(mediaFresh.stale ? { stale: `Media: ${mediaFresh.label.replace(/^Not/, 'not')}` } : {})}
+      />
+
+      <Launcher apps={installed} />
+
+      <ActivityCard jobs={data.jobs.recent} />
     </div>
   );
 }
