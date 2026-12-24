@@ -233,7 +233,7 @@ def describe_error(response: Response) -> str:
                 if message:
                     messages.append(str(message))
     elif isinstance(data, dict):
-        for key in ("message", "error", "errorMessage", "description"):
+        for key in ("message", "error", "errorMessage", "description", "detail"):
             if data.get(key):
                 messages.append(str(data[key]))
                 break

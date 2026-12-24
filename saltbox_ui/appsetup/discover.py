@@ -38,6 +38,7 @@ DEFAULT_PORTS = {
     "flaresolverr": 8191,
     "scrutiny": 8080,
     "unpackerr": 5656,
+    "cleanuparr": 11011,
 }
 API_VERSION = {"sonarr": "v3", "radarr": "v3", "lidarr": "v1", "prowlarr": "v1"}
 ARR_ROLES = ("sonarr", "radarr", "lidarr")

@@ -3,6 +3,18 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.12] — 2026-12-24
+
+### Added
+
+- **Cleanuparr, in Connect apps.** When it is installed, Connect apps creates its login
+  (your Saltbox account), connects every Sonarr, Radarr and Lidarr (the 4K ones too),
+  qBittorrent and SABnzbd, and has it deal with stuck torrents: one from a public
+  tracker that makes no progress for 2 hours is removed, blocked, and searched for
+  again. Private trackers are left alone, nothing counts as stuck while the internet
+  is down, and anything already set in Cleanuparr is kept. Its other cleaners
+  (failed imports, seeding, malware) stay off.
+
 ## [0.5.11] — 2026-12-24
 
 ### Fixed

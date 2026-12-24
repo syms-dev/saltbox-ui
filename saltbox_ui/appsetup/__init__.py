@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..layout import Layout
+from .cleanuparr import cleanuparr_tasks
 from .discover import Discovery, Resolver, Service, discover, resolve_hosts
 from .http import SetupError, Transport
 from .tasks import (
@@ -164,7 +165,8 @@ class AppSetup:
         )
 
     def tasks(self) -> list[Task]:
-        return build_tasks(self.context())
+        ctx = self.context()
+        return build_tasks(ctx) + cleanuparr_tasks(ctx)
 
     def sync_port(self) -> Task | None:
         """Just the VPN port step, for the timer. None when qBittorrent is not behind a VPN."""

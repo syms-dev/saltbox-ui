@@ -9,7 +9,9 @@ from __future__ import annotations
 import copy
 import itertools
 import json
+import sqlite3
 import urllib.parse
+from pathlib import Path
 from typing import Any
 
 from saltbox_ui.appsetup.http import Response, SetupError
@@ -442,6 +444,109 @@ class FakePlex:
             self.refreshed.append(url.path.split("/")[3])
             return Response(200, b"", {})
         return Response(404, b"Not Found", {})
+
+
+class FakeCleanuparr:
+    """Cleanuparr 2.11.5: answers and stock settings recorded from the real one."""
+
+    MASK = "\u2022" * 8
+
+    def __init__(self, folder: Path, net: FakeNetwork):
+        self.folder = folder
+        self.net = net
+        self.account: dict[str, str] = {}
+        self.complete = False
+        self.key = "0123456789abcdef" * 4
+        self.instances: dict[str, list[dict[str, Any]]] = {
+            role: [] for role in ("sonarr", "radarr", "lidarr")
+        }
+        self.clients: list[dict[str, Any]] = []
+        self.rules: list[dict[str, Any]] = []
+        self.general: dict[str, Any] = {
+            "dryRun": False,
+            "connectivityCheckEnabled": False,
+            "connectivityCheckUrls": [],
+            "historyRetentionDays": 365,
+        }
+        self.cleaner: dict[str, Any] = {
+            "enabled": False,
+            "cronExpression": "0 0/5 * * * ?",
+            "failedImport": {"maxStrikes": 0},
+            "ignoredDownloads": [],
+            "downloadingMetadataMaxStrikes": 0,
+        }
+        self.ids = itertools.count(1)
+
+    def finish(self) -> None:
+        """The login is done: the key is in users.db, still in its write-ahead log."""
+        self.complete = True
+        database = sqlite3.connect(self.folder / "users.db")
+        database.execute("PRAGMA journal_mode=WAL")
+        database.execute("CREATE TABLE users (api_key TEXT, setup_completed INTEGER)")
+        database.execute("INSERT INTO users VALUES (?, 1)", (self.key,))
+        database.commit()
+        self.database = database  # open, as in the running app, so the log stays
+
+    def shown(self, entry: dict[str, Any]) -> dict[str, Any]:
+        secret = ("apiKey", "password")
+        return {k: self.MASK if k in secret and v else v for k, v in entry.items()}
+
+    def problem(self, status: int, detail: str):
+        return _json(status, {"title": "Error", "status": status, "detail": detail})
+
+    def handle(self, method: str, path: str, headers: dict[str, str], body: bytes | None):
+        data = json.loads(body or b"null")
+        if path == "/api/auth/status":
+            return _json(200, {"setupCompleted": self.complete})
+        if path.startswith("/api/auth/setup/") and self.complete:
+            return _json(403, {"error": "Setup already completed"})
+        if path == "/api/auth/setup/account":
+            if self.account:
+                return self.problem(409, "Account already exists")
+            self.account = data
+            return _json(201, {"userId": "1"})
+        if path == "/api/auth/setup/complete":
+            self.finish()
+            return _json(200, {"message": "Setup complete"})
+        if not self.complete:
+            return _json(403, {"error": "Setup required"})
+        if headers.get("X-Api-Key") != self.key:
+            return self.problem(401, "Unauthorized")
+        if path == "/api/queue-rules/stall":
+            if method == "POST":
+                self.rules.append(data)
+            return _json(200, self.rules)
+        settings = {"general": self.general, "queue_cleaner": self.cleaner}
+        name, *rest = path.removeprefix("/api/configuration/").split("/")
+        if name in settings:
+            if method == "PUT":
+                assert set(data) == set(settings[name]), "settings were not complete"
+                settings[name].update(data)
+            return _json(200, settings[name])
+        if name == "download_client":
+            return self.entries(method, self.clients, "clients", "host", rest, data)
+        if method == "GET":
+            shown = [self.shown(entry) for entry in self.instances[name]]
+            return _json(200, {"instances": shown})
+        return self.entries(method, self.instances[name], "instances", "url", rest[1:], data)
+
+    def entries(self, method, store, plural, url, rest, data):
+        if method == "GET":
+            return _json(200, {plural: [self.shown(entry) for entry in store]})
+        if method == "POST" and not rest:
+            store.append({**data, "id": str(next(self.ids))})
+            return _json(201, self.shown(store[-1]))
+        if rest == ["test"]:
+            ident = data.get("instanceId") or data.get("clientId")
+            entry = next(entry for entry in store if entry["id"] == ident)
+            app = self.net.apps[urllib.parse.urlsplit(entry[url]).hostname]
+            good = getattr(app, "api_key", None) or app.password
+            if (entry.get("apiKey") or entry.get("password")) != good:
+                return self.problem(400, "Connection failed: 401 (Unauthorized).")
+            return _json(200, {"message": "successful"})
+        entry = next(entry for entry in store if entry["id"] == rest[0])
+        entry.update(data)
+        return _json(200, self.shown(entry))
 
 
 class FakeNetwork:

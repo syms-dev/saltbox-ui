@@ -14,7 +14,8 @@ when you ask:
 
 - starting, stopping, restarting and removing containers with Docker;
 - deleting an uninstalled app's folder, and restarting the server;
-- settings made through the apps' own APIs (Connect apps, seeding limits, disc
+- settings made through the apps' own APIs (Connect apps, which also creates
+  Cleanuparr's login from your Saltbox account; seeding limits, disc
   images, and Prowlarr's app list when you uninstall something);
 - Recyclarr's two config files, a removed app's section in Unpackerr's config,
   an empty anchor file for Autoscan, and a trigger in Autoscan's config for an
@@ -175,11 +176,11 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 0.5.11. Treat it as a beta.
+Version 0.5.12. Treat it as a beta.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 546 tests; pass on Python 3.12 and 3.14 |
+| Python tests (pytest) | 556 tests; pass on Python 3.12 and 3.14 |
 | Web unit tests (Vitest) | 139 tests pass |
 | End-to-end tests (Playwright, Chromium) | 86 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it |
@@ -234,6 +235,8 @@ don't look like mine. These have not run on a real server yet:
   tested against those lines, but it hasn't run there;
 - the seeding limits (written from qBittorrent's API documentation and
   Sonarr's source, and tested against a stand-in for qBittorrent);
+- Cleanuparr's setup (run against the real Cleanuparr 2.11.5, with stand-ins for
+  Radarr, Sonarr, qBittorrent and SABnzbd; never on a real server);
 - installing this package from a release wheel (my server runs it from a
   source checkout);
 - the admin check behind a real Traefik and Authelia (tested with the headers
@@ -258,7 +261,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=0.5.11
+V=0.5.12
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```
