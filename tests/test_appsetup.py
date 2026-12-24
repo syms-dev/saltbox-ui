@@ -8,6 +8,7 @@ import pytest
 from saltbox_ui.appsetup import AppSetup, summarize
 from saltbox_ui.appsetup.discover import discover, sabnzbd_api_key, xml_api_key
 from saltbox_ui.appsetup.tasks import Task as SetupTask
+from saltbox_ui.appsetup.tasks import check_all, sab_folders
 from saltbox_ui.config import ConfigService, Inventory
 from saltbox_ui.layout import Layout
 from saltbox_ui.plex import write_plex_facts
@@ -55,6 +56,7 @@ def box(scratch_layout: Layout):
         transport=net,
         resolver=lambda name: name,
         ensure_dir=made.append,
+        dir_exists=lambda path: path in made,
         log_reader=lambda name: qbit_log(net.apps[name]) if name == "qbittorrent" else "",
     )
     return setup, apps, net, made
@@ -222,6 +224,38 @@ def test_missing_api_key_and_sabnzbd(box, scratch_layout: Layout) -> None:
         i for i, (m, u) in enumerate(net.calls) if m == "POST" and "downloadclient" in u
     )
     assert first_category < first_sab_client
+
+
+def test_sabnzbd_category_folders_are_created(box, scratch_layout: Layout) -> None:
+    """SABnzbd makes a category's folder with its first download; until then Radarr reports
+    that the directory does not appear to exist inside the container."""
+    setup, _, net, made = box
+    install(scratch_layout, "sabnzbd")
+    (scratch_layout.appdata / "sabnzbd" / "sabnzbd.ini").write_text("[misc]\napi_key = sabkey\n")
+    sab = net.add("sabnzbd", FakeSab("sabkey"))
+    complete = Path("/mnt/unionfs/downloads/nzbs/sabnzbd/complete")
+    # Set up before this step existed: the categories are there, the folders are not.
+    sab.categories += ["sonarr", "radarr", "lidarr"]
+    sab.dirs = {"sonarr": "sonarr", "radarr": "films*", "lidarr": "lidarr"}
+    before = by_id(check_all(setup.tasks()))["sabnzbd:categories"]
+    assert before.status == "todo"
+    assert f"will create {complete}/sonarr, {complete}/films" in before.detail
+    assert by_id(setup.apply())["sabnzbd:categories"].status == "done"
+    assert {complete / "sonarr", complete / "films", complete / "lidarr"} <= set(made)
+    assert by_id(check_all(setup.tasks()))["sabnzbd:categories"].status == "done"
+
+
+def test_sabnzbd_folders_only_where_both_sides_see_the_same_path() -> None:
+    def folders(complete: str, where: str = "radarr") -> list[Path]:
+        rows = [{"name": "radarr", "dir": where}]
+        return sab_folders({"misc": {"complete_dir": complete}, "categories": rows}, ["radarr"])
+
+    assert folders("/mnt/unionfs/complete") == [Path("/mnt/unionfs/complete/radarr")]
+    assert folders("/mnt/unionfs/complete", "") == [Path("/mnt/unionfs/complete")]
+    assert folders("Downloads/complete") == []  # inside SABnzbd's own config folder
+    assert folders("/data/complete") == []
+    assert folders("/mnt/unionfs/complete", "/etc/x") == []
+    assert folders("/mnt/unionfs/complete", "../../../etc") == []
 
 
 def test_sabnzbd_without_a_usenet_server_is_skipped(box, scratch_layout: Layout) -> None:

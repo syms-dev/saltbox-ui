@@ -3,6 +3,19 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.9] — 2026-12-24
+
+### Fixed
+
+- **Discover left out apps whose Saltbox docs page isn't finished**, Cleanuparr among
+  them. Any app with a web page of its own is now listed: nine more on today's Saltbox
+  and Sandbox (Booklore, Cleanuparr, Homarr Legacy, Kapowarr, Koito, slskd, Sure,
+  Suwayomi and Traccar).
+- **"This directory does not appear to exist inside the container" in Sonarr and
+  Radarr after setting up SABnzbd.** SABnzbd makes a category's folder only when its
+  first download finishes. Connect apps now creates the folders, and offers to on a
+  server where only the categories were set up.
+
 ## [0.5.8] — 2026-12-01
 
 Home, reworked (#33): the first page of the 0.6 revamp. On a phone it is 2.5 screens

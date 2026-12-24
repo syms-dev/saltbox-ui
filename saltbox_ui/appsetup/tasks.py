@@ -220,6 +220,7 @@ class SetupContext:
     found: Discovery
     transport: Transport | None = None
     ensure_dir: Callable[[Path], None] | None = None
+    dir_exists: Callable[[Path], bool] = Path.is_dir
     log_reader: Callable[[str], str] | None = None
     container_reader: Callable[[str, str], str] | None = None
     unit_dir: Path = Path("/etc/systemd/system")
@@ -852,7 +853,34 @@ def sab_blocker(ctx: SetupContext, sab: Service) -> tuple[str, str] | None:
     return None
 
 
+def sab_folders(config: dict[str, Any], categories: list[str]) -> list[Path]:
+    """Where SABnzbd puts the finished downloads of ``categories``, as Sonarr and Radarr work
+    it out: the category's folder inside the complete folder.
+
+    Only folders under /mnt, which Saltbox mounts at the same path in every container; any
+    other path means something else inside the container than on the server.
+    """
+    complete = str((config.get("misc") or {}).get("complete_dir") or "")
+    if not complete.startswith("/mnt/"):
+        return []
+    dirs = {
+        str(c.get("name", "")).lower(): str(c.get("dir") or "").rstrip("*")
+        for c in config.get("categories") or []
+    }
+    paths = [Path(os.path.normpath(Path(complete, dirs.get(c.lower(), c)))) for c in categories]
+    return [path for path in dict.fromkeys(paths) if path.is_relative_to("/mnt")]
+
+
 def sab_categories_task(ctx: SetupContext, sab: Service, categories: list[str]) -> Task:
+    """A category per app, and its folder. SABnzbd makes the folder only when the category's
+    first download finishes, and until then Sonarr and Radarr report "this directory does
+    not appear to exist inside the container"."""
+
+    def absent_folders() -> list[Path]:
+        data = ctx.sab(sab).get("/api", params={"mode": "get_config", "output": "json"}) or {}
+        folders = sab_folders(data.get("config") or {}, categories)
+        return [folder for folder in folders if not ctx.dir_exists(folder)]
+
     def missing() -> list[str]:
         data = ctx.sab(sab).get("/api", params={"mode": "get_cats", "output": "json"}) or {}
         have = {str(c).lower() for c in data.get("categories") or []}
@@ -866,9 +894,12 @@ def sab_categories_task(ctx: SetupContext, sab: Service, categories: list[str]) 
                 "again, or ignore it if you don't use Usenet",
             )
         absent = missing()
-        if not absent:
-            return "done", f"categories {', '.join(categories)} exist"
-        return "todo", f"will add categories {', '.join(absent)}"
+        if absent:
+            return "todo", f"will add categories {', '.join(absent)} and their folders"
+        folders = absent_folders()
+        if folders:
+            return "todo", f"will create {', '.join(map(str, folders))}"
+        return "done", f"categories {', '.join(categories)} and their folders exist"
 
     def apply() -> None:
         client = ctx.sab(sab)
@@ -884,6 +915,8 @@ def sab_categories_task(ctx: SetupContext, sab: Service, categories: list[str]) 
                     "output": "json",
                 },
             )
+        for folder in absent_folders():
+            ctx.make_dir(str(folder))
 
     return Task(f"{sab.name}:categories", "SABnzbd", "Categories", check, apply)
 

@@ -170,6 +170,11 @@ class RoleDefaults:
     def supports_instances(self) -> bool:
         return self.instances_var is not None
 
+    @property
+    def has_web(self) -> bool:
+        """Whether the role puts the app on a web address (it sets the port of its page)."""
+        return any(f.name == f"{self.role}_role_web_port" for f in self.fields)
+
     def visible(self) -> list[Field]:
         return [f for f in self.fields if not f.hidden]
 

@@ -257,6 +257,8 @@ class FakeSab:
         self.api_key = api_key
         self.servers = [{"name": f"news{i}.example.com"} for i in range(servers)]
         self.categories = ["*", "movies", "tv", "audio", "software"]
+        self.dirs: dict[str, str] = {}
+        self.complete_dir = "/mnt/unionfs/downloads/nzbs/sabnzbd/complete"
 
     def handle(self, method: str, path: str, headers: dict[str, str], body: bytes | None):
         url = urllib.parse.urlsplit(path)
@@ -268,11 +270,17 @@ class FakeSab:
         mode = query.get("mode")
         if mode == "get_config" and query.get("section") == "servers":
             return _json(200, {"config": {"servers": self.servers}})
+        if mode == "get_config" and "section" not in query:
+            rows = [{"name": c, "dir": self.dirs.get(c, "")} for c in self.categories]
+            return _json(
+                200, {"config": {"misc": {"complete_dir": self.complete_dir}, "categories": rows}}
+            )
         if mode == "get_cats":
             return _json(200, {"categories": self.categories})
         if mode == "set_config" and query.get("section") == "categories":
             if query["name"] not in self.categories:
                 self.categories.append(query["name"])
+                self.dirs[query["name"]] = query.get("dir", "")
             return _json(200, {"config": {"categories": [{"name": query["name"]}]}})
         return _json(200, {"status": False, "error": "not implemented"})
 

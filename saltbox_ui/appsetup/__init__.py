@@ -124,6 +124,7 @@ class AppSetup:
         transport: Transport | None = None,
         resolver: Resolver | None = None,
         ensure_dir: Callable[[Path], None] | None = None,
+        dir_exists: Callable[[Path], bool] = Path.is_dir,
         log_reader: Callable[[str], str] | None = None,
         container_reader: Callable[[str, str], str] | None = None,
         unit_dir: Path | None = None,
@@ -138,6 +139,7 @@ class AppSetup:
         self.transport = transport
         self.resolver = resolver
         self.ensure_dir = ensure_dir
+        self.dir_exists = dir_exists
         self.restart = restart or _restart_container
 
     def discover(self) -> Discovery:
@@ -152,6 +154,7 @@ class AppSetup:
             found,
             transport=self.transport,
             ensure_dir=self.ensure_dir or owned_dir_maker(found.user),
+            dir_exists=self.dir_exists,
             log_reader=self.log_reader,
             container_reader=self.container_reader,
             unit_dir=self.unit_dir,

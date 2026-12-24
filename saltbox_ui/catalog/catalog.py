@@ -53,6 +53,7 @@ class App:
     main_tags: list[str] = field(default_factory=list)
     selector: str | None = None
     when: list[str] = field(default_factory=list)
+    has_web: bool = False  # the role gives it a web page of its own
 
     @property
     def sb_tag(self) -> str | None:
@@ -86,8 +87,9 @@ class App:
 # Docs categories whose entries are not apps someone picks: databases arrive
 # with the apps that need them, Authelia comes with core and Authentik replaces
 # it, and Admin Apps > Misc holds system tools such as the Mainline kernel
-# installer. Entries without a docs category are maintenance tags (Plex Db,
-# Arr Db, Cloudplow Disable).
+# installer. An entry without a docs category is a maintenance tag (Plex Db, Arr Db,
+# Cloudplow Disable) unless it has a web page of its own: then it is an app whose docs
+# page is not finished yet (Cleanuparr was hidden for months that way).
 # Parsing a role's defaults takes tens of milliseconds and the apps list needs them all.
 _DEFAULTS_CACHE: dict[tuple[str, str], tuple[tuple[int, int], RoleDefaults]] = {}
 _DEFAULTS_LOCK = threading.Lock()
@@ -99,11 +101,16 @@ HIDDEN_CATEGORY_PREFIXES = (
 )
 
 
+def _title(role: str, title: str) -> str:
+    """The docs title; a page that isn't finished only repeats the role's name."""
+    return title if title and title != role else role.replace("_", " ").title()
+
+
 def is_listed_app(app: App) -> bool:
     """Whether ``app`` is a real app to offer, rather than a tool, database or tag."""
-    return bool(app.categories) and not any(
-        category.startswith(HIDDEN_CATEGORY_PREFIXES) for category in app.categories
-    )
+    if not app.categories:
+        return app.has_web
+    return not any(category.startswith(HIDDEN_CATEGORY_PREFIXES) for category in app.categories)
 
 
 def load_bundled_metadata() -> dict[str, dict[str, Any]]:
@@ -210,7 +217,7 @@ class Catalog:
                     tags=list(entry.tags),
                     install_tag=entry.install_tag,
                     section=entry.section,
-                    title=meta.get("title") or entry.role.replace("_", " ").title(),
+                    title=_title(entry.role, meta.get("title", "")),
                     summary=meta.get("summary", ""),
                     link=meta.get("link", ""),
                     categories=list(meta.get("categories", [])),
@@ -221,6 +228,7 @@ class Catalog:
                     main_tags=sorted(set(membership.get(entry.role, []))),
                     selector=selector_of.get(entry.role),
                     when=list(entry.when),
+                    has_web=bool(defaults and defaults.has_web),
                 )
             )
         return result
