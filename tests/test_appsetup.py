@@ -258,6 +258,60 @@ def test_sabnzbd_folders_only_where_both_sides_see_the_same_path() -> None:
     assert folders("/mnt/unionfs/complete", "../../../etc") == []
 
 
+def with_sabnzbd(net: FakeNetwork, layout: Layout, *, servers: int = 1) -> None:
+    install(layout, "sabnzbd")
+    (layout.appdata / "sabnzbd" / "sabnzbd.ini").write_text("[misc]\napi_key = sabkey\n")
+    net.add("sabnzbd", FakeSab("sabkey", servers=servers))
+
+
+def test_torrents_wait_for_an_nzb(box, scratch_layout: Layout) -> None:
+    setup, apps, net, _ = box
+    assert not any("usenetfirst" in task.id for task in setup.tasks())  # no Usenet, no choice
+    with_sabnzbd(net, scratch_layout)
+    # A profile for tagged series only: not the default, and none of this step's business.
+    tagged = {**apps["sonarr"].delayprofiles[0], "id": 2, "order": 1, "tags": [3]}
+    apps["sonarr"].delayprofiles.insert(0, dict(tagged))
+    before = by_id(check_all(setup.tasks()))
+    assert before["sonarr:usenetfirst"].status == "todo"
+    assert "torrents wait 60 minutes" in before["sonarr:usenetfirst"].detail
+    assert "lidarr:usenetfirst" not in before  # its delay profiles have another shape
+    after = by_id(setup.apply())
+    for role in ("sonarr", "radarr"):
+        assert after[f"{role}:usenetfirst"].status == "done"
+        profile = apps[role].delayprofiles[-1]
+        assert (profile["preferredProtocol"], profile["torrentDelay"]) == ("usenet", 60)
+        assert profile["enableTorrent"] and profile["usenetDelay"] == 0
+    assert apps["sonarr"].delayprofiles[0] == tagged
+
+
+@pytest.mark.parametrize(
+    ("chosen", "status", "says"),
+    [
+        ({"preferredProtocol": "torrent"}, "skip", "take torrents first"),
+        ({"enableUsenet": False}, "skip", "take torrents first"),
+        ({"enableTorrent": False}, "done", "uses only Usenet"),
+        ({"torrentDelay": 240}, "done", "torrents wait 240 minutes"),
+    ],
+)
+def test_a_protocol_choice_already_made_is_kept(
+    box, scratch_layout: Layout, chosen: dict, status: str, says: str
+) -> None:
+    setup, apps, net, _ = box
+    with_sabnzbd(net, scratch_layout)
+    apps["radarr"].delayprofiles[0].update(chosen)
+    kept = dict(apps["radarr"].delayprofiles[0])
+    task = by_id(setup.apply())["radarr:usenetfirst"]
+    assert task.status == status and says in task.detail
+    assert apps["radarr"].delayprofiles == [kept]
+
+
+def test_torrents_do_not_wait_without_a_usenet_server(box, scratch_layout: Layout) -> None:
+    setup, apps, net, _ = box
+    with_sabnzbd(net, scratch_layout, servers=0)
+    assert by_id(setup.apply())["sonarr:usenetfirst"].status == "skip"
+    assert apps["sonarr"].delayprofiles[0]["torrentDelay"] == 0
+
+
 def test_sabnzbd_without_a_usenet_server_is_skipped(box, scratch_layout: Layout) -> None:
     setup, apps, net, _ = box
     install(scratch_layout, "sabnzbd")

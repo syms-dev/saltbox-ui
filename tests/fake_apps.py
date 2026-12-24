@@ -37,6 +37,20 @@ class FakeArr:
         self.applications: list[dict[str, Any]] = []
         self.ids = itertools.count(1)
         self.config = self.stock_config(role)
+        # The profile Sonarr and Radarr are created with (migration 070 and 001).
+        self.delayprofiles: list[dict[str, Any]] = [
+            {
+                "id": 1,
+                "enableUsenet": True,
+                "enableTorrent": True,
+                "preferredProtocol": "usenet",
+                "usenetDelay": 0,
+                "torrentDelay": 0,
+                "bypassIfHighestQuality": True,
+                "order": 2147483647,
+                "tags": [],
+            }
+        ]
         self.puts: list[str] = []
 
     @staticmethod
@@ -162,6 +176,17 @@ class FakeArr:
                 self.puts.append(name)
                 return _json(202, body_data)
             return _json(405, {"message": "Method not allowed"})
+        if method == "GET" and resource == "delayprofile":
+            return _json(200, self.delayprofiles)
+        if method == "PUT" and resource.startswith("delayprofile/"):
+            changed = json.loads(body or b"{}")
+            for index, profile in enumerate(self.delayprofiles):
+                if str(profile["id"]) == resource.partition("/")[2]:
+                    if set(changed) != set(profile):
+                        return _json(400, [{"errorMessage": "delay profile was not complete"}])
+                    self.delayprofiles[index] = changed
+                    return _json(202, changed)
+            return _json(404, {"message": "Not Found"})
         if method == "GET" and resource == "qualityprofile":
             return _json(200, [{"id": 4, "name": "Any"}])
         if method == "GET" and resource == "metadataprofile":

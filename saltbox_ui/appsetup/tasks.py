@@ -137,6 +137,8 @@ ARR_DOWNLOAD_HANDLING = {
     "autoRedownloadFailed": True,
     "removeFailedDownloads": True,
 }
+# Minutes a new torrent waits for an NZB of the same thing, when both are set up.
+TORRENT_DELAY = 60
 ARR_GENERAL = {
     "bindAddress": "*",
     "urlBase": "",
@@ -949,6 +951,50 @@ def arr_settings_task(
     return Task(f"{arr.name}:{resource}", arr.role.capitalize(), title, check, apply)
 
 
+def usenet_first_task(ctx: SetupContext, arr: Service, sab: Service) -> Task:
+    """Usenet before torrents: the app's default delay profile holds torrents back a while.
+
+    Sonarr and Radarr rank releases by quality, then custom format score, and only then by
+    protocol (``DownloadDecisionComparer.cs``). Fresh out of the box they already prefer
+    Usenet at that last step, but take a torrent at once when it is posted first; the delay
+    gives the NZB time to appear. A choice already made (torrents first, one protocol only,
+    another delay) is left alone.
+    """
+
+    def default_profile() -> dict[str, Any]:
+        for profile in ctx.arr(arr).get("/delayprofile") or []:
+            if not profile.get("tags"):  # the others apply only to what carries their tag
+                return profile
+        raise SetupError(f"{arr.name}: no default delay profile")
+
+    def check() -> tuple[str, str]:
+        blocked = sab_blocker(ctx, sab)
+        if blocked:
+            return blocked
+        profile = default_profile()
+        if not profile.get("enableTorrent"):
+            return "done", "uses only Usenet"
+        if (
+            not profile.get("enableUsenet")
+            or str(profile.get("preferredProtocol")).lower() != "usenet"
+        ):
+            return "skip", (
+                f"left alone: {arr.name} is set to take torrents first. To change it, choose "
+                f"Prefer Usenet in {arr.name}, Settings, Profiles, Delay Profiles"
+            )
+        usenet, torrent = (int(profile.get(k) or 0) for k in ("usenetDelay", "torrentDelay"))
+        if torrent > usenet:
+            return "done", f"torrents wait {torrent} minutes for an NZB"
+        return "todo", f"will make torrents wait {usenet + TORRENT_DELAY} minutes for an NZB"
+
+    def apply() -> None:
+        profile = default_profile()
+        profile["torrentDelay"] = int(profile.get("usenetDelay") or 0) + TORRENT_DELAY
+        ctx.arr(arr).put(f"/delayprofile/{profile['id']}", profile)
+
+    return Task(f"{arr.name}:usenetfirst", arr.role.capitalize(), "Prefer Usenet", check, apply)
+
+
 def plex_value(value: Any) -> str:
     """Plex reports booleans as true/false, 1/0 or "true"/"false"; compare them as 1/0."""
     if isinstance(value, bool):
@@ -1241,6 +1287,8 @@ def build_tasks(ctx: SetupContext) -> list[Task]:
                         requires=lambda sab=sab: sab_blocker(ctx, sab),
                     )
                 )
+                if qbit and role in ("sonarr", "radarr"):
+                    tasks.append(usenet_first_task(ctx, arr, sab))
             if autoscan:
                 tasks.append(autoscan_task(ctx, arr, autoscan))
                 config = ctx.appdata / autoscan.name / "config.yml"

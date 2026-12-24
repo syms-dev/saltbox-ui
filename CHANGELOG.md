@@ -3,6 +3,16 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.10] — 2026-12-24
+
+### Added
+
+- **Prefer Usenet, in Connect apps.** With both SABnzbd and qBittorrent set up, each
+  Sonarr and Radarr (the 4K ones too) now holds a new torrent back for 60 minutes, so
+  the NZB gets there first. Quality and custom format score still come first, as those
+  apps always rank them, and searches you start yourself don't wait. A choice already
+  made in an app (torrents first, only one of the two, another delay) is left alone.
+
 ## [0.5.9] — 2026-12-24
 
 ### Fixed
