@@ -17,6 +17,7 @@ import configparser
 import json
 import os
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -137,6 +138,8 @@ ARR_DOWNLOAD_HANDLING = {
     "autoRedownloadFailed": True,
     "removeFailedDownloads": True,
 }
+# How long an app gets to look at its settings and folders again.
+RECHECK_SECONDS = 30
 # Minutes a new torrent waits for an NZB of the same thing, when both are set up.
 TORRENT_DELAY = 60
 ARR_GENERAL = {
@@ -923,6 +926,58 @@ def sab_categories_task(ctx: SetupContext, sab: Service, categories: list[str]) 
     return Task(f"{sab.name}:categories", "SABnzbd", "Categories", check, apply)
 
 
+def folder_seen_task(ctx: SetupContext, arr: Service, sab: Service) -> Task:
+    """Clear an old "this directory does not appear to exist inside the container".
+
+    Sonarr, Radarr and Lidarr look for SABnzbd's folder when they start, when a download
+    client changes and every six hours, and keep showing the last answer in between. Once
+    the folder is there, have the app look again; if it still can't see it, say so.
+    """
+
+    def folder() -> Path | None:
+        data = ctx.sab(sab).get("/api", params={"mode": "get_config", "output": "json"}) or {}
+        return next(iter(sab_folders(data.get("config") or {}, [arr.name])), None)
+
+    def complains(path: Path) -> bool:
+        # The whole path: "complete/radarr" is also the start of "complete/radarr4k".
+        whole = re.compile(re.escape(str(path)) + r"(?![\w/-])")
+        return any(
+            item.get("source") == "RemotePathMappingCheck"
+            and whole.search(str(item.get("message", "")))
+            for item in ctx.arr(arr).get("/health") or []
+        )
+
+    def check() -> tuple[str, str]:
+        blocked = sab_blocker(ctx, sab)
+        if blocked:
+            return blocked
+        path = folder()
+        if path is None:
+            return "skip", "SABnzbd saves outside /mnt, so there is nothing to compare"
+        if complains(path):
+            return "todo", f"{arr.name} says {path} is missing; will have it look again"
+        return "done", f"{arr.name} has no complaint about {path}"
+
+    def apply() -> None:
+        path = folder()
+        if path is None or not ctx.dir_exists(path):
+            raise SetupError(f"{path or 'the folder'} is not on the server yet")
+        client = ctx.arr(arr)
+        command = client.post("/command", {"name": "CheckHealth"})
+        deadline = time.monotonic() + RECHECK_SECONDS
+        while str(client.get(f"/command/{command['id']}").get("status")) in ("queued", "started"):
+            if time.monotonic() > deadline:
+                raise SetupError(f"{arr.name} is still checking; press Check again in a minute")
+            time.sleep(0.5)
+        if complains(path):
+            raise SetupError(
+                f"{path} is on the server, but {arr.name} can't see it. Restart {arr.name}, "
+                "then run this again"
+            )
+
+    return Task(f"{arr.name}:sabfolder", arr.role.capitalize(), "SABnzbd folder", check, apply)
+
+
 def differences(current: dict[str, Any], desired: dict[str, Any]) -> dict[str, Any]:
     """Desired values for keys the app has and that differ from what it has now."""
     return {
@@ -1287,6 +1342,7 @@ def build_tasks(ctx: SetupContext) -> list[Task]:
                         requires=lambda sab=sab: sab_blocker(ctx, sab),
                     )
                 )
+                tasks.append(folder_seen_task(ctx, arr, sab))
                 if qbit and role in ("sonarr", "radarr"):
                     tasks.append(usenet_first_task(ctx, arr, sab))
             if autoscan:

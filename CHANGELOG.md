@@ -3,6 +3,16 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [0.5.11] — 2026-12-24
+
+### Fixed
+
+- **"This directory does not appear to exist inside the container" stayed up after the
+  folder was created**, because Sonarr, Radarr and Lidarr look again only every six
+  hours or when they restart. Connect apps now has them look again at once, and clears
+  a message left over from before. An app that still can't see the folder is named,
+  with what to do.
+
 ## [0.5.10] — 2026-12-24
 
 ### Added

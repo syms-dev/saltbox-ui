@@ -52,6 +52,9 @@ class FakeArr:
             }
         ]
         self.puts: list[str] = []
+        self.health: list[dict[str, Any]] = []
+        self.sees_folders = True  # whether a new health check finds SABnzbd's folder
+        self.commands: list[str] = []
 
     @staticmethod
     def stock_config(role: str) -> dict[str, dict[str, Any]]:
@@ -176,6 +179,15 @@ class FakeArr:
                 self.puts.append(name)
                 return _json(202, body_data)
             return _json(405, {"message": "Method not allowed"})
+        if method == "GET" and resource == "health":
+            return _json(200, self.health)
+        if method == "POST" and resource == "command":
+            self.commands.append(json.loads(body or b"{}")["name"])
+            if self.commands[-1] == "CheckHealth" and self.sees_folders:
+                self.health = [h for h in self.health if h["source"] != "RemotePathMappingCheck"]
+            return _json(201, {"id": len(self.commands), "status": "queued"})
+        if method == "GET" and resource.startswith("command/"):
+            return _json(200, {"status": "completed"})
         if method == "GET" and resource == "delayprofile":
             return _json(200, self.delayprofiles)
         if method == "PUT" and resource.startswith("delayprofile/"):

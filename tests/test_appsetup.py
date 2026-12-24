@@ -264,6 +264,45 @@ def with_sabnzbd(net: FakeNetwork, layout: Layout, *, servers: int = 1) -> None:
     net.add("sabnzbd", FakeSab("sabkey", servers=servers))
 
 
+def folder_missing(name: str) -> dict:
+    """Radarr's own words (RemotePathMappingCheckDockerFolderMissing)."""
+    return {
+        "source": "RemotePathMappingCheck",
+        "type": "error",
+        "message": "You are using docker; download client SABnzbd places downloads in "
+        f"/mnt/unionfs/downloads/nzbs/sabnzbd/complete/{name} but this directory does not "
+        "appear to exist inside the container.  Review your remote path mappings and "
+        "container volume settings.",
+    }
+
+
+def test_an_app_looks_again_once_the_sabnzbd_folder_is_there(box, scratch_layout: Layout) -> None:
+    setup, apps, net, _ = box
+    with_sabnzbd(net, scratch_layout)
+    other = {"source": "IndexerStatusCheck", "type": "warning", "message": "Indexers down"}
+    apps["radarr"].health = [folder_missing("radarr"), other]
+    # About another folder whose name only starts the same: not this app's own.
+    apps["sonarr"].health = [folder_missing("sonarr4k")]
+    before = by_id(check_all(setup.tasks()))
+    assert before["radarr:sabfolder"].status == "todo"
+    assert before["sonarr:sabfolder"].status == "done"
+    after = by_id(setup.apply())
+    assert after["radarr:sabfolder"].status == "done"
+    assert apps["radarr"].health == [other]
+    assert apps["radarr"].commands == ["CheckHealth"]
+    assert apps["sonarr"].commands == []
+
+
+def test_an_app_that_still_cannot_see_the_folder_is_named(box, scratch_layout: Layout) -> None:
+    setup, apps, net, _ = box
+    with_sabnzbd(net, scratch_layout)
+    apps["radarr"].health = [folder_missing("radarr")]
+    apps["radarr"].sees_folders = False
+    task = by_id(setup.apply())["radarr:sabfolder"]
+    assert task.status == "error"
+    assert "is on the server, but radarr can't see it. Restart radarr" in task.detail
+
+
 def test_torrents_wait_for_an_nzb(box, scratch_layout: Layout) -> None:
     setup, apps, net, _ = box
     assert not any("usenetfirst" in task.id for task in setup.tasks())  # no Usenet, no choice
