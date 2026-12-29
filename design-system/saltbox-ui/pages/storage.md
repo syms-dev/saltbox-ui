@@ -18,3 +18,16 @@
   and what to do, and no meter that looks current. Search: "offline device status label" →
   Compact Label Overflow: partly used.
 - Percent used is of what can be used, as `df` counts it, so it agrees with the free space.
+
+## Add a drive (1.2)
+Searches (`--domain ux`): "destructive action confirmation" → Confirmation Dialogs (High);
+"multi step form progress" → Progress Indicators (Medium). "irreversible action typed
+confirmation" and "selection list single choice cards" matched nothing specific, so typing
+the serial number and the radio cards are our own choice.
+
+- A page of its own (`/storage/add`), reached from Disks. Two numbered choices, one button.
+- The dialog names the drive (model, size, end of serial, path) and what is erased. With
+  anything on it, the end of the serial number is typed first; Enter lands on Cancel.
+- Drives in use are listed with the reason, never as disabled choices.
+- One unused drive is chosen already; with several, none is.
+- Fast drives show only when there is one; a job already there says "Here", with a tick.

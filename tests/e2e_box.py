@@ -627,6 +627,36 @@ def doctor_probe(root: Path, layout: Layout):
     )
 
 
+E2E_FSTAB = """UUID=root-1 / ext4 defaults 0 1
+LABEL=disk1 /mnt/disk1 ext4 defaults,nofail 0 2
+/mnt/disk* /mnt/local fuse.mergerfs allow_other,category.create=mfs 0 0
+"""
+
+
+def e2e_drives(args: list[str]) -> tuple[int, str]:
+    """A system drive, one in the pool, a fast one with no job yet, and an old one with a
+    filesystem on it that nothing uses."""
+
+    def drive(name: str, model: str, size: float, part: dict, **more: Any) -> dict[str, Any]:
+        node = {"name": f"{name}1", "path": f"/dev/{name}1", "type": "part", "size": size, **part}
+        base = {"name": name, "path": f"/dev/{name}", "type": "disk", "size": size, "model": model}
+        base |= {"serial": f"E2E-{name}77", "rota": True, "tran": "sata", "ro": False, **more}
+        return {**base, "mountpoints": [None], "children": [node]}
+
+    if args[0] != "lsblk":
+        return (0, "") if args[0] == "wipefs" else (2, "")
+    ssd = {"rota": False}
+    pooled = {"fstype": "ext4", "label": "disk1", "mountpoints": ["/mnt/disk1"]}
+    fast = {"fstype": "ext4", "mountpoints": ["/mnt/fast"]}
+    devices = [
+        drive("sda", "Example SSD 500GB", 500e9, {"mountpoints": ["/"]}, **ssd),
+        drive("sdb", "Example Red 8TB", 8e12, pooled),
+        drive("sdc", "Example SSD 1TB", 1e12, fast, **ssd),
+        drive("sdd", "Example Blue 4TB", 4e12, {"fstype": "ntfs", "label": "Old"}),
+    ]
+    return 0, json.dumps({"blockdevices": devices})
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8790)
@@ -678,6 +708,11 @@ def main(argv: list[str] | None = None) -> int:
             "echo 'Updated from 1111111 to 2222222. The daemon restarts now.'",
         ]
         services.restart = lambda: updated.write_text("yes\n")
+        # Made-up drives, and a job that only says what it was asked to do.
+        services.disk_run = e2e_drives
+        services.fstab = Path(tmp) / "fstab"
+        services.fstab.write_text(E2E_FSTAB)
+        services.disk_command = ["sh", "-c", 'echo "Preparing $*"', "sh"]
         services.claude = ("claude", fake_claude)
         services.release_notes = ReleaseNotes(transport=github_transport)
         services.app_setup_factory = lambda layout: AppSetup(

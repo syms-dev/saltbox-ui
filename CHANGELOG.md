@@ -3,6 +3,22 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [1.2.0] — 2026-12-29
+
+### Added
+
+- **Add a drive** (Storage). Choose an unused drive and it is formatted, mounted by label and
+  added to the mergerfs pool, with your apps running throughout. Drives in use can't be
+  chosen, and one with anything on it is erased only after you type the end of its serial
+  number. (#16)
+- **Fast drives** (Storage). An SSD can stay out of the pool and take Plex's transcodes and
+  SABnzbd's unfinished downloads, each with one button.
+
+### Fixed
+
+- "Run again" on a finished Recyclarr sync or Saltbox UI update started an `sb install`
+  instead. It is now offered only for `sb` jobs.
+
 ## [1.1.0] — 2026-12-29
 
 ### Added

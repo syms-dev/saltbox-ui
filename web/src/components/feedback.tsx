@@ -10,6 +10,8 @@ export type ConfirmOptions = {
   confirmLabel: string;
   title: string;
   tone?: 'danger' | 'primary';
+  /** Something to type before it can go ahead, for what can't be undone. */
+  typed?: { expected: string; label: React.ReactNode };
 };
 
 type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
@@ -30,6 +32,9 @@ function ConfirmDialog({ pending, onClose }: { onClose: (ok: boolean) => void; p
   const cancel = useRef<HTMLButtonElement>(null);
   const proceed = useRef<HTMLButtonElement>(null);
   const danger = pending.tone === 'danger';
+  const [text, setText] = useState('');
+  const { typed } = pending;
+  const agreed = typed === undefined || text.trim().toUpperCase() === typed.expected.toUpperCase();
   useEffect(() => {
     const element = dialog.current;
     if (element === null) return;
@@ -53,16 +58,28 @@ function ConfirmDialog({ pending, onClose }: { onClose: (ok: boolean) => void; p
         method="dialog"
         onSubmit={(event) => {
           event.preventDefault();
-          onClose(true);
+          if (agreed) onClose(true);
         }}
       >
         <h2 id="confirm-title">{pending.title}</h2>
         <div className={styles['body']}>{pending.body}</div>
+        {typed === undefined ? null : (
+          <label className={styles['typed']}>
+            <span>{typed.label}</span>
+            <input
+              autoCapitalize="characters"
+              autoComplete="off"
+              onChange={(event) => setText(event.target.value)}
+              spellCheck={false}
+              value={text}
+            />
+          </label>
+        )}
         <div className={styles['actions']}>
           <button onClick={() => onClose(false)} ref={cancel} type="button">
             Cancel
           </button>
-          <button className={danger ? 'danger' : 'primary'} ref={proceed} type="submit">
+          <button className={danger ? 'danger' : 'primary'} disabled={!agreed} ref={proceed} type="submit">
             {pending.confirmLabel}
           </button>
         </div>

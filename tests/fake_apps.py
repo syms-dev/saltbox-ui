@@ -298,6 +298,8 @@ class FakeSab:
         self.categories = ["*", "movies", "tv", "audio", "software"]
         self.dirs: dict[str, str] = {}
         self.complete_dir = "/mnt/unionfs/downloads/nzbs/sabnzbd/complete"
+        self.download_dir = "/mnt/unionfs/downloads/nzbs/sabnzbd/incomplete"
+        self.queue_empty = True  # SABnzbd silently keeps the old folder while downloading
 
     def handle(self, method: str, path: str, headers: dict[str, str], body: bytes | None):
         url = urllib.parse.urlsplit(path)
@@ -314,6 +316,10 @@ class FakeSab:
             return _json(
                 200, {"config": {"misc": {"complete_dir": self.complete_dir}, "categories": rows}}
             )
+        if query.get("section") == "misc":
+            if mode == "set_config" and query["keyword"] == "download_dir" and self.queue_empty:
+                self.download_dir = query["value"]
+            return _json(200, {"config": {"misc": {"download_dir": self.download_dir}}})
         if mode == "get_cats":
             return _json(200, {"categories": self.categories})
         if mode == "set_config" and query.get("section") == "categories":

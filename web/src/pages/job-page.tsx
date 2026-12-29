@@ -7,7 +7,7 @@ import type { Announcement, JobQuestion } from '../api/types';
 import { useConfirm, useToast } from '../components/feedback';
 import { LogView } from '../components/log-view';
 import { ErrorMessage, Loading } from '../components/query-state';
-import { jobTitle } from '../components/shell';
+import { canRunAgain, jobTitle } from '../components/shell';
 import { StatusDot } from '../components/status-dot';
 import { useJobStream } from '../components/use-job-stream';
 import { formatDuration, formatWhen } from '../format';
@@ -189,11 +189,11 @@ function JobView({ id }: { id: string }): React.ReactNode {
             <button className="danger" disabled={cancel.isPending} onClick={() => void stop()} type="button">
               <CircleStop aria-hidden="true" size={15} /> Cancel
             </button>
-          ) : (
+          ) : canRunAgain(record) ? (
             <button disabled={start.isPending || jobs.data?.busy === true} onClick={again} type="button">
               <RotateCw aria-hidden="true" size={15} /> Run again
             </button>
-          )}
+          ) : null}
         </div>
       </header>
       {cancel.isError ? <ErrorMessage error={cancel.error} /> : null}

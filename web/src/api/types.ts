@@ -533,6 +533,43 @@ export type FourK = {
   running: boolean;
 };
 
+/** A physical drive and what it is for. */
+export type PhysicalDisk = {
+  /** What to type to agree to erasing it. */
+  code: string;
+  contents: string[];
+  fingerprint: string;
+  free_to_use: boolean;
+  kind: 'HDD' | 'NVMe' | 'SSD';
+  model: string;
+  name: string;
+  note: string;
+  path: string;
+  serial: string;
+  size: number;
+  state: 'blank' | 'data' | 'pool' | 'system' | 'used';
+  usb: boolean;
+};
+
+export type DriveUse = 'fast' | 'pool';
+
+/** An SSD mounted on its own, and which jobs it has; null when the app isn't there. */
+export type FastDrive = {
+  incomplete: boolean | null;
+  model: string;
+  mount: string;
+  transcodes: boolean | null;
+};
+
+export type Drives = {
+  disks: PhysicalDisk[];
+  fast: FastDrive[];
+  /** Where the mergerfs pool is, or null without one. */
+  pool: string | null;
+  /** Where a drive added now would be mounted. */
+  targets: Record<DriveUse, string | null>;
+};
+
 /** The anime library: a second Sonarr (`sonarranime`) and whether it is connected. */
 export type Anime = {
   bazarr: boolean;

@@ -121,6 +121,14 @@ function useCommands(query: string, close: () => void): Command[] {
       },
       {
         group: 'Go to',
+        icon: <HardDrive size={ICON} />,
+        id: 'add-drive',
+        keywords: 'new disk hard drive ssd nvme pool mergerfs format fast',
+        label: 'Storage: add a drive',
+        run: go('/storage/add'),
+      },
+      {
+        group: 'Go to',
         icon: <Globe size={ICON} />,
         id: 'network',
         keywords: 'tailscale remote access ssh terminal vpn network',

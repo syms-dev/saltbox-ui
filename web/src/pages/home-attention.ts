@@ -1,5 +1,5 @@
 import type { App, AppRef, Issue, Overview } from '../api/types';
-import { jobTitle } from '../components/shell';
+import { canRunAgain, jobTitle } from '../components/shell';
 import { formatBytes } from '../format';
 
 const DISK_WARN_PERCENT = 85;
@@ -105,7 +105,7 @@ export function attentionItems(data: Overview, apps: App[] = []): Attention[] {
     items.push({
       actions: [
         { kind: 'link', label: 'See what failed', to: `/activity/${last.id}` },
-        { jobId: last.id, kind: 'retry', label: 'Run again' },
+        ...(canRunAgain(last) ? [{ jobId: last.id, kind: 'retry' as const, label: 'Run again' }] : []),
       ],
       id: `job:${last.id}`,
       title: `The last job failed: ${jobTitle(last)}`,

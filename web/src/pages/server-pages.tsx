@@ -1,4 +1,5 @@
-import { HardDrive } from 'lucide-react';
+import { HardDrive, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 import { useOverview } from '../api/queries';
 import { Meter } from '../components/meter';
@@ -7,6 +8,7 @@ import { StatusDot } from '../components/status-dot';
 import { formatBytes } from '../format';
 import { DoctorCard } from './doctor-card';
 import { DrivesCard } from './drives-card';
+import { FastDrivesCard } from './fast-drives-card';
 import { ProblemsCard } from './problems-card';
 import { BackupsCard, ResourcesCard, TailscaleCard } from './system-sections';
 import styles from './system-page.module.css';
@@ -120,7 +122,13 @@ export function StoragePage(): React.ReactNode {
             ))}
           </ul>
         )}
+        <div className={`row ${styles['addDrive']}`}>
+          <Link className="button" to="/storage/add">
+            <Plus aria-hidden="true" size={16} /> Add a drive
+          </Link>
+        </div>
       </section>
+      <FastDrivesCard />
       <section aria-labelledby="mounts-title" className="card">
         <h2 id="mounts-title">Mounts</h2>
         {mounts.length === 0 ? (

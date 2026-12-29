@@ -1,0 +1,87 @@
+.choices {
+  border: 0;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.choices legend {
+  font-weight: 650;
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.choice {
+  align-items: flex-start;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-3);
+  min-height: 2.75rem;
+  padding: var(--space-3);
+}
+
+.choice:hover {
+  background: var(--color-surface-2);
+}
+
+.choice:has(input:checked) {
+  border-color: var(--color-accent);
+}
+
+.choice input {
+  margin-top: 0.2rem;
+}
+
+.choice > span {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.busy {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: var(--space-3) 0 0;
+}
+
+.busy li {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jobs {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.jobs li {
+  align-items: center;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.jobs li > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.state {
+  align-items: center;
+  color: var(--color-ok);
+  display: inline-flex;
+  gap: var(--space-1);
+}

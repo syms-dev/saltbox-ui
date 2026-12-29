@@ -242,7 +242,13 @@ function Version({ meta }: { meta: Meta }): React.ReactNode {
 export function jobTitle(job: Pick<Job, 'command_line'> & { kind?: string }): string {
   // The app updating itself runs an internal command; say what it is instead.
   if (job.kind === 'selfupdate') return 'Update Saltbox UI';
+  if (job.kind === 'disk') return 'Add a drive';
   return job.command_line.replace(/^\S*\/(?=sb\b)/, '');
+}
+
+/** Whether a job is an `sb` run that can be started again as it was. */
+export function canRunAgain(job: Pick<Job, 'kind'>): boolean {
+  return ['install', 'update', 'validate'].includes(job.kind);
 }
 
 let loadedBuild: string | undefined;

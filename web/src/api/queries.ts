@@ -37,6 +37,8 @@ import type {
   Doctor,
   Anime,
   AnimeShows,
+  Drives,
+  DriveUse,
   FourK,
   FourKFilms,
   FourKFound,
@@ -503,6 +505,43 @@ export function useSyncFourK(): UseMutationResult<FourKSyncResult, Error, boolea
   return useMutation({
     mutationFn: (confirmed) => apiPost<FourKSyncResult>(API_ROUTES.FOURK_SYNC, { confirmed }),
     onSettled: () => void client.invalidateQueries({ queryKey: ['fourk-films'] }),
+  });
+}
+
+/** Every drive and what it is for. Reads the drives themselves, so only when asked. */
+export function usePhysicalDisks(): UseQueryResult<Drives> {
+  return useQuery({
+    queryFn: ({ signal }) => apiFetch<Drives>(API_ROUTES.DISKS, { signal }),
+    queryKey: ['disks'],
+    staleTime: 0,
+  });
+}
+
+export type AddDrive = { erase: string; fingerprint: string; path: string; target: string; use: DriveUse };
+
+/** Erase a drive that is not in use and mount it, as a job. */
+export function useAddDrive(): UseMutationResult<Job, Error, AddDrive> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => apiPost<Job>(API_ROUTES.DISKS_ADD, body),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['disks'] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.JOBS] });
+    },
+  });
+}
+
+export type FastDriveJob = { job: 'incomplete' | 'transcodes'; mount: string };
+
+/** Put Plex's transcodes (a job) or SABnzbd's unfinished downloads on a fast drive. */
+export function useFastDrive(): UseMutationResult<{ job: Job | null }, Error, FastDriveJob> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => apiPost<{ job: Job | null }>(API_ROUTES.DISKS_FAST, body),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['disks'] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.JOBS] });
+    },
   });
 }
 

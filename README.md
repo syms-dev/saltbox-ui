@@ -173,6 +173,16 @@ why. Seerr sends every series request to its default Sonarr and can't choose ano
 anime, so an optional setting moves new anime across once its downloads are in. Bazarr
 follows only one Sonarr, so it does not fetch subtitles for the shows in Anime.
 
+Storage shows the space on each drive and adds new ones. "Add a drive" lists the drives
+nothing uses, formats the one you choose (ext4), mounts it by label so a missing drive never
+stops the server starting, and adds it to the mergerfs pool in `/etc/fstab` while your apps
+keep running. A drive that is mounted, named in `/etc/fstab`, or part of a RAID, LVM or ZFS
+set can't be chosen, and one with anything on it is erased only after you type the end of its
+serial number. If a step after formatting fails, `/etc/fstab` is put back as it was. An SSD
+can be kept out of the pool instead and take Plex's transcodes and SABnzbd's unfinished
+downloads. It does not create a pool on a server that has none, replace a drive or move
+`/opt`.
+
 Config is the YAML files `sb` reads, with the same validation as
 `sb validate-config`.
 
@@ -188,16 +198,17 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 1.1.0. It does what I set out to make, and I use it on my own server. That is
+Version 1.2.0. It does what I set out to make, and I use it on my own server. That is
 still the only real server it has run on, so on yours, expect to be the first to try
 some of it. It comes as it is: I fix what I can, and nothing more is planned beyond
 the open issues, which anyone is welcome to pick up.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 611 tests; pass on Python 3.12 and 3.14 |
-| Web unit tests (Vitest) | 145 tests pass |
-| End-to-end tests (Playwright, Chromium) | 89 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
+| Python tests (pytest) | 636 tests; pass on Python 3.12 and 3.14 |
+| Adding a drive | `scripts/disk_test.py` formats, mounts and pools throwaway disk images with real ext4 and mergerfs; not yet tried on a physical drive |
+| Web unit tests (Vitest) | 158 tests pass |
+| End-to-end tests (Playwright, Chromium) | 92 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it; it also updates the last release to it and checks that a broken update is undone |
 | Real servers | **One**: Ubuntu 26.04, Python 3.14, local drives pooled with mergerfs, Plex, qBittorrent behind Gluetun (ProtonVPN) |
 
@@ -276,7 +287,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=1.1.0
+V=1.2.0
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```

@@ -583,6 +583,26 @@ test.describe('system and setup', () => {
     await expect(page.getByRole('region', { name: 'Saltbox services' })).toBeVisible();
   });
 
+  test('adds a drive once its serial number is typed, and never offers one in use', async ({ page }) => {
+    await page.goto('/storage');
+    await expect(page.getByRole('region', { name: 'Fast drives' })).toContainText('/mnt/fast');
+    await page.getByRole('link', { name: 'Add a drive' }).click();
+    const card = page.getByRole('region', { name: 'Unused drives' });
+    await expect(card.getByRole('radio', { name: /Example Blue 4TB/ })).toBeChecked();
+    await expect(card.getByRole('radio', { name: /Example Red 8TB/ })).toHaveCount(0);
+    await card.getByRole('button', { name: 'Add this drive' }).click();
+    const sure = dialog(page, 'Erase this drive?');
+    await expect(sure).toContainText('Everything on it is erased for good: ntfs "Old"');
+    const erase = sure.getByRole('button', { name: 'Erase and add it' });
+    await expect(erase).toBeDisabled();
+    await sure.getByRole('textbox').fill('dd77');
+    await erase.click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Add a drive');
+    expect(await jobOutcome(page)).toBe('succeeded');
+    await expect(page.getByRole('log', { name: 'Job log' })).toContainText('--disk=/dev/sdd');
+    await expect(page.getByRole('button', { name: 'Run again' })).toHaveCount(0);
+  });
+
   test('shows resource use, Tailscale and backups, and backs up on request', async ({ page }) => {
     await page.goto('/health');
     // Busiest first to begin with; any column sorts, and the rest of the containers are a click away.

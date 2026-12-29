@@ -429,6 +429,66 @@ def host(request: Request) -> dict[str, Any]:
     }
 
 
+# -- drives --------------------------------------------------------------------
+class DiskAdd(BaseModel):
+    path: str = Field(pattern=r"^/dev/[A-Za-z0-9._-]+$", max_length=64)
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{32}$")
+    use: Literal["pool", "fast"]
+    target: str = Field(pattern=r"^/mnt/[A-Za-z0-9._/-]+$", max_length=64)
+    # What the person typed to agree to erasing it; empty for a drive with nothing on it.
+    erase: str = Field(default="", pattern=r"^[A-Za-z0-9_-]*$", max_length=32)
+
+
+class FastDriveJob(BaseModel):
+    mount: str = Field(pattern=r"^/mnt/[A-Za-z0-9._-]+$", max_length=64)
+    job: Literal["transcodes", "incomplete"]
+
+
+@router.get("/disks")
+def disks_overview(request: Request) -> dict[str, Any]:
+    """Every drive and what it is for, where a new one would go, and the fast drives."""
+    from ..disks import DiskError
+    from . import drives
+
+    try:
+        return drives.overview(services(request))
+    except DiskError as error:
+        raise HTTPException(503, str(error)) from error
+
+
+@router.post("/disks/add", status_code=202)
+def disks_add(request: Request, body: DiskAdd) -> dict[str, Any]:
+    """Erase a drive that is not in use, mount it, and add it to the pool, as a job."""
+    from ..disks import DiskError
+    from . import drives
+
+    svc = services(request)
+    try:
+        return _job_view(svc, drives.add(svc, **body.model_dump()))
+    except DiskError as error:
+        raise HTTPException(409, str(error)) from error
+    except JobRunning as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.post("/disks/fast", status_code=202)
+def disks_fast(request: Request, body: FastDriveJob) -> dict[str, Any]:
+    """Give a fast drive a job: Plex's transcodes (a job rebuilds Plex), or SABnzbd's
+    unfinished downloads."""
+    from ..appsetup.http import SetupError
+    from ..disks import DiskError
+    from . import drives
+
+    svc = services(request)
+    try:
+        job = drives.give_job(svc, body.mount, body.job)
+    except (DiskError, SetupError) as error:
+        raise HTTPException(409, _redactor(svc)(str(error))) from error
+    except JobRunning as error:
+        raise HTTPException(409, str(error)) from error
+    return {"job": _job_view(svc, job) if job is not None else None}
+
+
 @router.post("/host/reboot", status_code=202)
 def host_reboot(request: Request) -> dict[str, Any]:
     """Restart the server. Refused while a job runs: a reboot would cut it off half way."""

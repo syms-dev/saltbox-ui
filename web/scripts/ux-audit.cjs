@@ -20,6 +20,7 @@ const PAGES = [
   '/activity',
   '/health',
   '/storage',
+  '/storage/add',
   '/network',
   '/backups',
   '/library',

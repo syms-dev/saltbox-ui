@@ -108,6 +108,10 @@ class Services:
     release_notes: ReleaseNotes | None = None
     # What the Doctor reads the server through (tests replace it).
     doctor_probe: Callable[[], Any] | None = None
+    # How drives are read and prepared (tests replace all three).
+    disk_run: Callable[[list[str]], tuple[int, str]] | None = None
+    fstab: Path = Path("/etc/fstab")
+    disk_command: list[str] | None = None
     updates: UpdateService = field(init=False)
     automation: AutomationService = field(init=False)
     dismissals: Dismissals = field(init=False)

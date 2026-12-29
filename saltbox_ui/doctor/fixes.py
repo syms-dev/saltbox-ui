@@ -67,6 +67,13 @@ def make_mounts_optional(targets: list[str], run: Runner, etc: Path = Path("/etc
         if "nofail" not in fields[3].split(",")
     }
     changed = [t for t in targets if t in lacking]
+    write_fstab(old, new, run, etc)
+    return changed
+
+
+def write_fstab(old: str, new: str, run: Runner, etc: Path = Path("/etc")) -> None:
+    """Replace ``fstab`` (now ``old``) with ``new``, if it is no worse by ``findmnt --verify``."""
+    path = etc / "fstab"
     with tempfile.TemporaryDirectory(prefix="saltbox-ui-fstab-") as scratch:
         candidate = Path(scratch) / "fstab"
         candidate.write_text(new, encoding="utf-8")
@@ -84,7 +91,6 @@ def make_mounts_optional(targets: list[str], run: Runner, etc: Path = Path("/etc
         safefs.replace_file(folder, BACKUP_NAME, old.encode("utf-8"), mode=0o644)
         safefs.replace_file(folder, "fstab", new.encode("utf-8"), mode=0o644)
     run(["systemctl", "daemon-reload"])
-    return changed
 
 
 VERIFY_SUMMARY = re.compile(r"(\d+) parse errors?, (\d+) errors?")
