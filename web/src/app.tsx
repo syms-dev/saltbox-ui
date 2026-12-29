@@ -9,7 +9,7 @@ import { ConfigPage } from './pages/config-page';
 import { ConnectPage } from './pages/connect-page';
 import { HomePage } from './pages/home-page';
 import { JobPage } from './pages/job-page';
-import { DiscImagesPage, FourKPage, LibraryPage, ProfilesPage, SeedingPage } from './pages/library-page';
+import { AnimePage, DiscImagesPage, FourKPage, LibraryPage, ProfilesPage, SeedingPage } from './pages/library-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { BackupsPage, HealthPage, NetworkPage, StoragePage } from './pages/server-pages';
 import { UpdatesPage } from './pages/updates-page';
@@ -62,6 +62,7 @@ export function App(): React.ReactNode {
         <Route element={<OldSystemLink />} path="system" />
         <Route element={<LibraryPage />} path="library" />
         <Route element={<FourKPage />} path="library/4k" />
+        <Route element={<AnimePage />} path="library/anime" />
         <Route element={<ProfilesPage />} path="library/profiles" />
         <Route element={<SeedingPage />} path="library/seeding" />
         <Route element={<DiscImagesPage />} path="library/disc-images" />

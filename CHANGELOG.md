@@ -3,6 +3,25 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [1.1.0] — 2026-12-29
+
+### Added
+
+- **An anime library** (Library, Anime). One button sets up a second Sonarr for anime
+  series, with its own folder and Plex library. It connects itself once it runs, and gets
+  the TRaSH Guides anime profile if you use Quality profiles here. (#26, #27, #28)
+- **Move the anime you already have** out of TV Shows, one show or all at once, with
+  progress and the time left. The first Sonarr keeps a show until Sonarr Anime has every
+  episode of it, and no file is deleted. (#29)
+- **Move new anime by itself**, off until you turn it on: Seerr can only send requests to
+  your first Sonarr, so anime among them is moved once its downloads are in. Connect apps
+  also checks that Seerr looks in the Anime library. (#30)
+
+### Fixed
+
+- Quality profiles no longer says a profile is missing from an app that was never meant to
+  have it (the 1080p one from Radarr 4K, for example).
+
 ## [1.0.0] — 2026-12-29
 
 A check of the whole app for security and speed, with what it found fixed, and updates

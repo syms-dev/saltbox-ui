@@ -13,6 +13,7 @@ from saltbox_ui.daemon import routes as daemon_routes
 from saltbox_ui.layout import Layout
 
 WEB_1080 = "72dae194fc92bf828f32cde7744e51a1"
+WEB_2160 = "d1498e7d189fbe6c7110ceaabb7473e6"
 HD_BLURAY = "d1d67249d3890e49bc12e275d989a7e9"
 UHD_BLURAY = "64fb5f9858489bdac2af690e27c8f42f"
 
@@ -77,7 +78,11 @@ def test_status_reads_the_current_selection(layout: Layout) -> None:
     assert info["installed"] and info["running"] and info["managed"]
     assert info["selected"] == {"sonarr": [WEB_1080], "radarr": [UHD_BLURAY]}
     assert info["instances"] == {"sonarr": ["sonarr"], "radarr": ["radarr"]}
-    assert [p["name"] for p in info["profiles"]["sonarr"]] == ["WEB-1080p", "WEB-2160p"]
+    assert [p["name"] for p in info["profiles"]["sonarr"]] == [
+        "WEB-1080p",
+        "WEB-2160p",
+        "[Anime] Remux-1080p",
+    ]
 
 
 def test_routes_save_and_sync(layout: Layout, fake_sb: Path, monkeypatch) -> None:
@@ -324,3 +329,31 @@ def test_films_with_a_4k_file_stay_off_a_1080p_profile() -> None:
         }
     )
     assert recyclarr.assign(SONARR, 10, sonarr, uhd_file=lambda item: True)["kept_4k"] == 0
+
+
+def with_anime() -> Discovery:
+    data = found()
+    data.services["sonarr"].append(
+        Service("sonarr", "sonarranime", 8989, True, api_key="sonarranimekey0123456")
+    )
+    return data
+
+
+def test_the_anime_instance_gets_the_anime_profile_and_no_other_does(layout: Layout) -> None:
+    anime = "20e0fc959f1f1704bed501f23bdae76f"
+    # Whether or not it is among the chosen ones: saved once, it is.
+    for chosen in ([WEB_1080, WEB_2160], [WEB_1080, WEB_2160, anime]):
+        recyclarr.write_config(layout, with_anime(), {"sonarr": chosen})
+        config = (layout.appdata / "recyclarr" / "recyclarr.yml").read_text()
+        tv, own = instance_block(config, "sonarr"), instance_block(config, "sonarranime")
+        assert WEB_1080 in tv and WEB_2160 in tv and anime not in tv
+        assert "type: series" in tv and "type: anime" in own
+        assert anime in own and WEB_1080 not in own and WEB_2160 not in own
+    names = recyclarr.planned_names(config, "sonarr", ["sonarr", "sonarranime"])
+    assert names == {
+        "sonarr": ["WEB-1080p", "WEB-2160p"],
+        "sonarranime": ["[Anime] Remux-1080p"],
+    }
+    # Taken away again, the first Sonarr is not given it.
+    recyclarr.write_config(layout, found(), {"sonarr": [WEB_1080, anime]})
+    assert anime not in (layout.appdata / "recyclarr" / "recyclarr.yml").read_text()

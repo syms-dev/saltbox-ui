@@ -264,6 +264,12 @@ class AutomationService:
                 fourk.tick()  # 4K copies of the films marked in Radarr itself
             except Exception:
                 log.exception("4K sync failed")
+        anime_tick = getattr(self.svc, "anime_tick", None)
+        if anime_tick is not None:
+            try:
+                anime_tick()  # sets the anime Sonarr up, and carries its moves on
+            except Exception:
+                log.exception("anime failed")
 
     def _containers(self) -> list[dict[str, Any]] | None:
         try:

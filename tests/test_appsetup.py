@@ -619,6 +619,98 @@ def test_the_4k_radarr_is_added_installed_and_connected_on_its_own(
     assert Inventory(scratch_layout.inventory).get("radarr_instances") == ["radarr", "radarr4k"]
 
 
+def test_the_anime_sonarr_is_installed_and_then_connects_itself(
+    box, scratch_layout: Layout, fake_sb: Path, monkeypatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from saltbox_ui import recyclarr
+    from saltbox_ui.daemon import Services, create_app
+    from saltbox_ui.daemon import routes as daemon_routes
+
+    setup, apps, net, _ = box
+    running = [{"name": n, "status": "running"} for n in ("radarr", "sonarr", "prowlarr")]
+    monkeypatch.setattr(daemon_routes, "_containers_or_none", lambda: running)
+    svc = Services(scratch_layout, app_setup_factory=lambda layout: setup)
+    synced: list[str] = []
+    monkeypatch.setattr(svc.jobs, "start_recyclarr", lambda: synced.append("sync"))
+    install(scratch_layout, "recyclarr")
+    web_1080p = recyclarr.PROFILES["sonarr"][0].trash_id
+    recyclarr.write_config(scratch_layout, setup.discover(), {"sonarr": [web_1080p]})
+    client = TestClient(create_app(services=svc))
+    status = client.get("/api/anime").json()
+    assert status["folder"] == "/mnt/unionfs/Media/Anime" and status["sonarr"]
+    assert not status["installed"] and not status["connecting"]
+    job = client.post("/api/anime/setup").json()
+    assert job["kind"] == "install" and job["tags"] == ["sonarr"]
+    svc.jobs.wait()
+    assert Inventory(scratch_layout.inventory).get("sonarr_instances") == ["sonarr", "sonarranime"]
+    svc.anime_tick()  # it has not started yet: waited for
+    assert client.get("/api/anime").json()["connecting"] is True
+
+    install(scratch_layout, "sonarranime")
+    (scratch_layout.appdata / "sonarranime" / "config.xml").write_text(
+        "<Config><ApiKey>anime1</ApiKey></Config>"
+    )
+    net.add("sonarranime", FakeArr("sonarr", "anime1"))
+    running.append({"name": "sonarranime", "status": "running"})
+    monkeypatch.setattr(svc.anime, "tick", lambda: None)  # moving is tested on its own
+    svc.anime_tick()
+    status = client.get("/api/anime").json()
+    assert status["connecting"] is False
+    assert status["connect"]["summary"]["todo"] == status["connect"]["summary"]["error"] == 0
+    tasks = {t["id"]: t for t in status["connect"]["tasks"]}
+    assert tasks["sonarranime:rootfolder"]["detail"] == "/mnt/unionfs/Media/Anime"
+    assert tasks["plex:sonarranime"]["title"] == "Anime library"
+    assert tasks["plex:sonarranime"]["detail"] == "'Anime' uses /mnt/unionfs/Media/Anime"
+    assert "plex:sonarranime:sharing" not in tasks
+    assert any(a.get("name") == "Sonarranime" for a in apps["prowlarr"].applications)
+    assert not apps["sonarr"].rootfolders  # nothing else was touched
+    # Its profile: added to the saved Recyclarr config, and synced once.
+    config = (scratch_layout.appdata / "recyclarr" / "recyclarr.yml").read_text()
+    assert "  sonarranime:" in config and "type: anime" in config
+    assert synced == ["sync"]
+    svc.anime_tick()
+    assert synced == ["sync"]
+
+
+def test_a_recyclarr_config_written_by_hand_is_left_alone(box, scratch_layout: Layout) -> None:
+    from saltbox_ui.daemon import Services
+
+    setup, _apps, net, _ = box
+    Inventory(scratch_layout.inventory).update({"sonarr_instances": ["sonarr", "sonarranime"]})
+    install(scratch_layout, "sonarranime", "recyclarr")
+    (scratch_layout.appdata / "sonarranime" / "config.xml").write_text(
+        "<Config><ApiKey>anime1</ApiKey></Config>"
+    )
+    net.add("sonarranime", FakeArr("sonarr", "anime1"))
+    config = scratch_layout.appdata / "recyclarr" / "recyclarr.yml"
+    config.write_text("sonarr:\n  sonarr:\n    base_url: http://sonarr:8989\n")
+    before = config.read_text()
+    Services(scratch_layout, app_setup_factory=lambda layout: setup).anime_connect()
+    assert config.read_text() == before
+
+
+def test_seerr_has_to_look_in_the_anime_library(box, scratch_layout: Layout) -> None:
+    setup, _apps, net, _ = box
+    Inventory(scratch_layout.inventory).update({"sonarr_instances": ["sonarr", "sonarranime"]})
+    install(scratch_layout, "sonarranime")
+    (scratch_layout.appdata / "sonarranime" / "config.xml").write_text(
+        "<Config><ApiKey>anime1</ApiKey></Config>"
+    )
+    net.add("sonarranime", FakeArr("sonarr", "anime1"))
+    settings = scratch_layout.appdata / "seerr" / "settings.json"
+    for libraries, status in (
+        ([{"name": "TV Shows", "enabled": True}, {"name": "Anime", "enabled": False}], "manual"),
+        ([{"name": "TV Shows", "enabled": True}, {"name": "Anime", "enabled": True}], "done"),
+        ("nonsense", "manual"),
+    ):
+        settings.write_text(json.dumps({"plex": {"ip": "plex", "libraries": libraries}}))
+        step = by_id(setup.status())["seerr:sonarranime"]
+        assert step.status == status
+    assert "switch on Anime" in step.detail and "Move new anime by itself" in step.detail
+
+
 def test_plex_gets_a_separate_4k_library_and_a_sharing_step(box, scratch_layout: Layout) -> None:
     setup, _apps, net, _ = box
     Inventory(scratch_layout.inventory).update({"radarr_instances": ["radarr", "radarr4k"]})

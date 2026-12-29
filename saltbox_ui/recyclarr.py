@@ -36,6 +36,8 @@ class Profile:
     default: bool = False
     # A 2160p profile: for the 4K instance when there is one.
     uhd: bool = False
+    # For the anime instance alone, whatever else is chosen.
+    anime: bool = False
 
 
 PROFILES: dict[str, list[Profile]] = {
@@ -51,6 +53,12 @@ PROFILES: dict[str, list[Profile]] = {
             "WEB-2160p",
             "4K releases from streaming services, with HDR when there is one.",
             uhd=True,
+        ),
+        Profile(
+            "20e0fc959f1f1704bed501f23bdae76f",
+            "[Anime] Remux-1080p",
+            "The TRaSH Guides profile for anime: 1080p, from the better release groups.",
+            anime=True,
         ),
     ],
     "radarr": [
@@ -81,6 +89,7 @@ PROFILES: dict[str, list[Profile]] = {
 }
 QUALITY_TYPE = {"sonarr": "series", "radarr": "movie"}
 FOURK_SUFFIX = "4k"
+ANIME_SUFFIX = "anime"
 
 
 def plan(app: str, chosen: list[Profile], names: list[str]) -> dict[str, list[Profile]]:
@@ -89,14 +98,27 @@ def plan(app: str, chosen: list[Profile], names: list[str]) -> dict[str, list[Pr
     With a 4K instance (``radarr4k``), the 2160p profiles go to it and the others to
     the rest; a 4K instance with no 2160p profile chosen gets the TRaSH Guides' 4K
     default, so it is never left with a 1080p one. Without one, every instance gets
-    every chosen profile, as before.
+    every chosen profile, as before. The anime instance (``sonarranime``) always gets
+    the anime profile and nothing else, and no other instance ever does.
     """
-    fourk = [n for n in names if n == f"{app}{FOURK_SUFFIX}"]
-    if not fourk:
-        return {name: list(chosen) for name in names}
-    uhd = [p for p in chosen if p.uhd] or [p for p in PROFILES[app] if p.uhd][:1]
-    hd = [p for p in chosen if not p.uhd]
-    return {name: (uhd if name in fourk else hd) for name in names}
+    anime = [p for p in PROFILES[app] if p.anime]
+    chosen = [p for p in chosen if not p.anime]
+    fourk = f"{app}{FOURK_SUFFIX}"
+    default_uhd = [p for p in PROFILES[app] if p.uhd][:1] if chosen else []
+    uhd = [p for p in chosen if p.uhd] or default_uhd
+    rest = [p for p in chosen if not p.uhd] if fourk in names else chosen
+    planned = {}
+    for name in names:
+        if anime and name == f"{app}{ANIME_SUFFIX}":
+            planned[name] = list(anime)
+        else:
+            planned[name] = list(uhd if name == fourk else rest)
+    return planned
+
+
+def quality_type(app: str, name: str) -> str:
+    """The TRaSH Guides' file sizes for an instance: anime has its own."""
+    return "anime" if name == f"{app}{ANIME_SUFFIX}" else QUALITY_TYPE[app]
 
 
 TRASH_ID = re.compile(r"trash_id:\s*['\"]?([0-9a-f]{32})")
@@ -200,7 +222,7 @@ def write_config(
         services = instances[app]
         per_instance = plan(app, chosen.get(app) or [], [s.name for s in services])
         services = [s for s in services if per_instance.get(s.name)]
-        if not chosen.get(app) or not services:
+        if not services:
             continue
         lines.append(f"{app}:")
         for service in services:
@@ -211,7 +233,7 @@ def write_config(
                 f"    api_key: !secret {service.name}_apikey",
                 "    delete_old_custom_formats: true",
                 "    quality_definition:",
-                f"      type: {QUALITY_TYPE[app]}",
+                f"      type: {quality_type(app, service.name)}",
                 "    quality_profiles:",
             ]
             for profile in profiles:
@@ -280,10 +302,13 @@ def write_config(
 LIBRARY = {"sonarr": ("series", "seriesIds", "series"), "radarr": ("movie", "movieIds", "films")}
 
 
-def selected_names(text: str, app: str) -> list[str]:
-    """Names of the profiles recyclarr.yml asks for, which is what Recyclarr calls them."""
+def planned_names(text: str, app: str, names: list[str]) -> dict[str, list[str]]:
+    """The profiles recyclarr.yml gives each instance, by the names Recyclarr uses."""
     chosen = set(TRASH_ID.findall(text))
-    return [profile.name for profile in PROFILES[app] if profile.trash_id in chosen]
+    if not chosen:
+        return {name: [] for name in names}
+    planned = plan(app, [p for p in PROFILES[app] if p.trash_id in chosen], names)
+    return {name: [p.name for p in profiles] for name, profiles in planned.items()}
 
 
 def usage(

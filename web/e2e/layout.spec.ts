@@ -15,6 +15,7 @@ const PAGES = [
   '/backups',
   '/library',
   '/library/4k',
+  '/library/anime',
   '/library/profiles',
   '/library/seeding',
   '/connect',

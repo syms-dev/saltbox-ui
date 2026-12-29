@@ -36,7 +36,7 @@ export function InstancePlan({ plan }: { plan: Record<string, string[]> }): Reac
     <p className="muted small">
       When saved:{' '}
       {names.map((name) => `${name} gets ${plan[name]?.length ? plan[name].join(', ') : 'nothing yet'}`).join('; ')}. A
-      4K instance gets the 2160p profiles, the others the rest.
+      4K instance gets the 2160p profiles, the anime one the anime profile, and the others the rest.
     </p>
   );
 }
@@ -101,20 +101,22 @@ function Editor({ status }: { status: RecyclarrStatus }): React.ReactNode {
                   : `(${status.instances[app].join(', ')})`}
               </span>
             </legend>
-            {status.profiles[app].map((profile) => (
-              <label className={styles['profile']} key={profile.trash_id}>
-                <input
-                  checked={selection[app].includes(profile.trash_id)}
-                  disabled={status.instances[app].length === 0}
-                  onChange={() => toggle(app, profile.trash_id)}
-                  type="checkbox"
-                />
-                <span>
-                  <strong>{profile.name}</strong>
-                  <span className="muted small">{profile.summary}</span>
-                </span>
-              </label>
-            ))}
+            {status.profiles[app]
+              .filter((profile) => profile.anime !== true)
+              .map((profile) => (
+                <label className={styles['profile']} key={profile.trash_id}>
+                  <input
+                    checked={selection[app].includes(profile.trash_id)}
+                    disabled={status.instances[app].length === 0}
+                    onChange={() => toggle(app, profile.trash_id)}
+                    type="checkbox"
+                  />
+                  <span>
+                    <strong>{profile.name}</strong>
+                    <span className="muted small">{profile.summary}</span>
+                  </span>
+                </label>
+              ))}
             <InstancePlan plan={status.plan?.[app] ?? {}} />
           </fieldset>
         ))}

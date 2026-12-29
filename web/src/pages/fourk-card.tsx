@@ -62,8 +62,24 @@ export function timeLeft(seconds: number): string {
   return `about ${hours} h${rest === 0 ? '' : ` ${rest} min`}`;
 }
 
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** How a run of moves is going: done of total, the film moving now, and the time left. */
-export function Moving({ at, progress }: { at?: number; progress: MoveProgress }): React.ReactNode {
+export function Moving({
+  app = 'Radarr 4K',
+  at,
+  noun = 'film',
+  progress,
+  to = '4K',
+}: {
+  app?: string;
+  at?: number;
+  noun?: string;
+  progress: MoveProgress;
+  to?: string;
+}): React.ReactNode {
   const { current, done, total, waiting } = progress;
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -73,20 +89,20 @@ export function Moving({ at, progress }: { at?: number; progress: MoveProgress }
   const now = at ?? clock;
   const since = current?.started == null ? null : Math.max(0, now / 1000 - current.started);
   return (
-    <div aria-label="Moving to 4K" className={styles['setup']} role="group">
+    <div aria-label={`Moving to ${to}`} className={styles['setup']} role="group">
       <p className="small">
         <strong>
-          Moving to 4K: {done} of {total} done
+          Moving to {to}: {done} of {total} done
         </strong>
       </p>
       <progress
-        aria-label={`${done} of ${total} films moved`}
+        aria-label={`${done} of ${total} ${noun}s moved`}
         className={styles['progress']}
         max={total}
         value={done}
       />
       {current === null ? (
-        <p className="muted small">Waiting for Radarr 4K to start the next film.</p>
+        <p className="muted small">Waiting for {app} to carry on.</p>
       ) : (
         <p className="small">
           Now: {current.title} ({formatBytes(current.size)})
@@ -94,10 +110,10 @@ export function Moving({ at, progress }: { at?: number; progress: MoveProgress }
         </p>
       )}
       <p className="muted small">
-        {waiting > 0 ? `${waiting} waiting: Radarr moves one film at a time. ` : ''}
+        {waiting > 0 ? `${waiting} waiting: ${app} moves one ${noun} at a time. ` : ''}
         {progress.seconds_left === null || progress.bytes_per_second === null
-          ? 'The time left shows once the first film has moved.'
-          : `${timeLeft(progress.seconds_left)} left, at ${formatSpeed(progress.bytes_per_second)} (the speed of the moves so far).`}
+          ? `The time left shows once the first ${noun} has moved.`
+          : `${sentence(timeLeft(progress.seconds_left))} left, at ${formatSpeed(progress.bytes_per_second)} (the speed of the moves so far).`}
       </p>
     </div>
   );
@@ -347,10 +363,10 @@ function Films(): React.ReactNode {
   );
 }
 
-/** The 4K Radarr's steps from Connect apps, each with where it stands. */
-function Connections({ tasks }: { tasks: SetupTask[] }): React.ReactNode {
+/** An added app's steps from Connect apps, each with where it stands. */
+export function Connections({ app, tasks }: { app: string; tasks: SetupTask[] }): React.ReactNode {
   return (
-    <ul aria-label="Radarr 4K connections" className={connect['tasks']}>
+    <ul aria-label={`${app} connections`} className={connect['tasks']}>
       {tasks.map((task) => (
         <li className={connect[task.status]} key={task.id}>
           <span className={connect['icon']} title={LABELS[task.status]}>
@@ -368,7 +384,41 @@ function Connections({ tasks }: { tasks: SetupTask[] }): React.ReactNode {
   );
 }
 
-type SetupStep = { detail: string; done: boolean; label: string };
+export type SetupStep = { detail: string; done: boolean; label: string };
+
+/** Setting something up, step by step: the one to take now, by name, and which are done. */
+export function StepList({
+  current,
+  label,
+  steps,
+}: {
+  current: number;
+  label: string;
+  steps: SetupStep[];
+}): React.ReactNode {
+  return (
+    <>
+      <p className="small">
+        <strong>
+          Step {current + 1} of {steps.length}: {steps[current]?.label}
+        </strong>
+      </p>
+      <ol aria-label={label} className={styles['steps']}>
+        {steps.map((s, index) => (
+          <li
+            aria-current={index === current ? 'step' : undefined}
+            className={s.done ? styles['done'] : ''}
+            key={s.label}
+          >
+            {s.done ? <Check aria-hidden="true" size={16} /> : <span aria-hidden="true">{index + 1}</span>} {s.label}
+            <span className="visually-hidden">{s.done ? ' (done)' : index === current ? ' (now)' : ''}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="muted small">{steps[current]?.detail}</p>
+    </>
+  );
+}
 
 /** The three steps to 4K copies, and which are done. */
 export function setupSteps(data: FourK, step: Step | null, profile: string | null): SetupStep[] {
@@ -489,25 +539,7 @@ export function FourKCard({ page = false }: { page?: boolean } = {}): React.Reac
               </p>
             ) : (
               <div className={styles['setup']}>
-                <p className="small">
-                  <strong>
-                    Step {current + 1} of {steps.length}: {steps[current]?.label}
-                  </strong>
-                </p>
-                <ol aria-label="Setting up 4K copies" className={styles['steps']}>
-                  {steps.map((s, index) => (
-                    <li
-                      aria-current={index === current ? 'step' : undefined}
-                      className={s.done ? styles['done'] : ''}
-                      key={s.label}
-                    >
-                      {s.done ? <Check aria-hidden="true" size={16} /> : <span aria-hidden="true">{index + 1}</span>}{' '}
-                      {s.label}
-                      <span className="visually-hidden">{s.done ? ' (done)' : index === current ? ' (now)' : ''}</span>
-                    </li>
-                  ))}
-                </ol>
-                <p className="muted small">{steps[current]?.detail}</p>
+                <StepList current={current} label="Setting up 4K copies" steps={steps} />
                 {step === 'install' ? (
                   <button
                     className="primary"
@@ -532,7 +564,7 @@ export function FourKCard({ page = false }: { page?: boolean } = {}): React.Reac
             {data.connect === null ? null : (
               <details className="small" open={step === 'connect'}>
                 <summary>Radarr 4K&apos;s connections</summary>
-                <Connections tasks={data.connect.tasks} />
+                <Connections app="Radarr 4K" tasks={data.connect.tasks} />
               </details>
             )}
             {ready ? <AlreadyInMovies folder={data.folder} primary={current === -1} /> : null}

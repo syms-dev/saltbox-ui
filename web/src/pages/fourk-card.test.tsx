@@ -286,7 +286,7 @@ describe('moving progress', () => {
     expect(screen.getByRole('progressbar', { name: '3 of 21 films moved' })).toHaveAttribute('value', '3');
     expect(screen.getByText(/Now: Dune \(55\.9 GiB\), for 2 min/)).toBeInTheDocument();
     expect(
-      screen.getByText(/17 waiting: Radarr moves one film at a time\. about 1 h 20 min left, at 190\.7 MiB\/s/),
+      screen.getByText(/17 waiting: Radarr 4K moves one film at a time\. About 1 h 20 min left, at 190\.7 MiB\/s/),
     ).toBeInTheDocument();
   });
 

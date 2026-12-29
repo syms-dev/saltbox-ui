@@ -533,6 +533,54 @@ export type FourK = {
   running: boolean;
 };
 
+/** The anime library: a second Sonarr (`sonarranime`) and whether it is connected. */
+export type Anime = {
+  bazarr: boolean;
+  /** Connect apps' steps for the anime Sonarr alone, once it runs. */
+  connect: SetupResponse | null;
+  /** Set up from here and not connected yet: the server does that by itself. */
+  connecting: boolean;
+  folder: string;
+  installed: boolean;
+  instance: string;
+  /** Whether sonarranime is in Saltbox's `sonarr_instances`. */
+  listed: boolean;
+  recyclarr: boolean;
+  running: boolean;
+  /** Whether the first Sonarr is installed. */
+  sonarr: boolean;
+};
+
+/** A show in the first Sonarr; `blocked` says why it can't be moved yet. */
+export type AnimeShow = {
+  blocked: string;
+  /** Anime without a doubt: enough to be moved by itself when that is on. */
+  certain: boolean;
+  episodes: number;
+  size: number;
+  title: string;
+  tvdb_id: number;
+  /** What says it is anime ("genre Anime"); "" for one only a search found. */
+  why: string;
+  year: number | null;
+};
+
+export type AnimeShows = {
+  auto: boolean;
+  failed: string[];
+  /** Shows in Sonarr Anime. */
+  in_anime: number;
+  /** Matching shows beyond the ones listed. */
+  more: number;
+  moving: number;
+  /** The quality profile moved shows get. */
+  profile: string | null;
+  progress: MoveProgress | null;
+  shows: AnimeShow[];
+  /** Moves that need something first, and what. */
+  waiting: string[];
+};
+
 export type AppLink = { name: string; purpose: string; url: string };
 
 export type HostStats = {
@@ -674,7 +722,7 @@ export type MediaSnapshot = {
   vpn?: Section<VpnStatus>;
 };
 
-export type RecyclarrProfile = { default: boolean; name: string; summary: string; trash_id: string };
+export type RecyclarrProfile = { anime?: boolean; default: boolean; name: string; summary: string; trash_id: string };
 
 export type RecyclarrApp = 'radarr' | 'sonarr';
 

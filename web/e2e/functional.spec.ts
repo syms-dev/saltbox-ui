@@ -640,6 +640,20 @@ test.describe('system and setup', () => {
     await expect(page.getByLabel('File contents')).toContainText('radarr4k');
   });
 
+  test('sets up a Sonarr for anime after saying what it changes, as a job', async ({ page }) => {
+    await page.goto('/library/anime');
+    const card = page.getByRole('region', { name: 'Anime' });
+    await expect(card).toContainText('/mnt/unionfs/Media/Anime');
+    await card.getByRole('button', { name: 'Set up Sonarr Anime' }).click();
+    const sure = dialog(page, 'Set up a Sonarr for anime?');
+    await expect(sure).toContainText('Adds sonarranime to sonarr_instances in your Saltbox inventory');
+    await sure.getByRole('button', { name: 'Set up Sonarr Anime' }).click();
+    expect(await jobOutcome(page)).toBe('succeeded');
+    await expect(page.getByRole('log', { name: 'Job log' })).toContainText('install sonarr');
+    await page.goto('/config/inventory');
+    await expect(page.getByLabel('File contents')).toContainText('sonarranime');
+  });
+
   test('sets up Recyclarr profiles and syncs them', async ({ page }) => {
     await page.goto('/library/profiles');
     const card = page.getByRole('region', { name: 'Quality profiles' });

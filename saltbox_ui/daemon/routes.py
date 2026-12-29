@@ -1394,13 +1394,11 @@ def _read_recyclarr_usage(request: Request) -> dict[str, Any]:
     redact = _redactor(svc)
     instances = []
     for app in recyclarr.PROFILES:
-        for service in found.installed(app):
-            if not service.api_key:
-                continue
+        using = [s for s in found.installed(app) if s.api_key]
+        planned = recyclarr.planned_names(text, app, [s.name for s in using])
+        for service in using:
             try:
-                instances.append(
-                    recyclarr.usage(service, recyclarr.selected_names(text, app), transport)
-                )
+                instances.append(recyclarr.usage(service, planned[service.name], transport))
             except Exception as error:  # the app is stopped or still starting
                 instances.append({"name": service.name, "app": app, "error": redact(str(error))})
     return {"instances": instances}
@@ -1793,6 +1791,103 @@ def fourk_move(request: Request, body: FourKMove) -> dict[str, Any]:
 def fourk_connect(request: Request) -> dict[str, Any]:
     """Connect the 4K Radarr: its folder, download clients, Prowlarr, Autoscan, settings."""
     return _setup_view(services(request), _fourk_tasks(request, apply=True), False)
+
+
+# -- anime ------------------------------------------------------------------
+@router.get("/anime")
+def anime(request: Request) -> dict[str, Any]:
+    """Where the anime library stands: the second Sonarr, and whether it is connected."""
+    from ..anime import INSTANCE
+
+    svc = services(request)
+    by_name = {c["name"]: c for c in _containers_or_none() or []}
+
+    def present(name: str) -> bool:
+        return name in by_name or (svc.layout.appdata / name).is_dir()
+
+    running = (by_name.get(INSTANCE) or {}).get("status") == "running"
+    return {
+        "instance": INSTANCE,
+        "folder": svc.anime.folder,
+        "sonarr": present("sonarr"),
+        "recyclarr": present("recyclarr"),
+        "bazarr": present("bazarr"),
+        "listed": INSTANCE in svc.inventory.instances("sonarr", ["sonarr"]),
+        "installed": present(INSTANCE),
+        "running": running,
+        # Set up from here and not connected yet: that happens by itself.
+        "connecting": svc.anime.state().get("setup") is not None,
+        "connect": _setup_view(svc, svc.anime_tasks(apply=False), False) if running else None,
+    }
+
+
+@router.post("/anime/setup")
+def anime_setup(request: Request) -> dict[str, Any]:
+    """Add sonarranime to Saltbox's Sonarr instances and install it (``sb install sonarr``);
+    it is connected by itself once it runs."""
+    from ..anime import INSTANCE
+
+    svc = services(request)
+    if not anime(request)["sonarr"]:
+        raise HTTPException(409, "install Sonarr first: the anime library is a second Sonarr")
+    instances = svc.inventory.instances("sonarr", ["sonarr"])
+    if INSTANCE not in instances:
+        svc.inventory.update({"sonarr_instances": [*instances, INSTANCE]})
+    try:
+        job = svc.jobs.start("install", tags=["sonarr"])
+    except JobRunning as error:
+        raise HTTPException(409, str(error)) from error
+    svc.anime.update(setup=0)
+    return _job_view(svc, job)
+
+
+@router.post("/anime/connect")
+def anime_connect(request: Request) -> dict[str, Any]:
+    """Connect the anime Sonarr: its folder, download clients, Prowlarr, Autoscan, Plex
+    library, settings, and its profile through Recyclarr."""
+    svc = services(request)
+    return _setup_view(svc, svc.anime_connect(), False)
+
+
+def _anime_call(svc, action: Any) -> dict[str, Any]:
+    from ..anime import AnimeError
+    from ..appsetup.http import SetupError
+
+    try:
+        return action()
+    except AnimeError as error:
+        raise HTTPException(409, str(error)) from error
+    except SetupError as error:
+        raise HTTPException(502, _redactor(svc)(str(error))) from error
+
+
+@router.get("/anime/shows")
+def anime_shows(request: Request, q: str = "") -> dict[str, Any]:
+    """Anime in the first Sonarr (or shows matching ``q``), and how moves are going."""
+    svc = services(request)
+    return _anime_call(svc, lambda: svc.anime.shows(q[:100]))
+
+
+class AnimeMove(BaseModel):
+    tvdb_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/anime/move")
+def anime_move(request: Request, body: AnimeMove) -> dict[str, Any]:
+    """Move these shows, files and all, from the first Sonarr to Sonarr Anime."""
+    svc = services(request)
+    return _anime_call(svc, lambda: svc.anime.move(body.tvdb_ids))
+
+
+class AnimeAuto(BaseModel):
+    on: bool
+
+
+@router.put("/anime/auto")
+def anime_auto(request: Request, body: AnimeAuto) -> dict[str, Any]:
+    """Whether anime that turns up in the first Sonarr is moved without being asked."""
+    services(request).anime.set_auto(body.on)
+    return {"auto": body.on}
 
 
 # -- jobs ------------------------------------------------------------------

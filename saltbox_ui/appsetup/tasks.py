@@ -32,6 +32,9 @@ MEDIA_ROOT = "/mnt/unionfs/Media"
 ROOT_FOLDERS = {"sonarr": "TV", "radarr": "Movies", "lidarr": "Music"}
 # An instance named "<role>4k" (radarr4k) is the 4K copy of the library, in "Movies-4K".
 FOURK = "4k"
+# "sonarranime" keeps the anime shows, in a library of their own.
+ANIME = "sonarranime"
+ANIME_LIBRARY = "Anime"
 
 
 def root_folder_for(arr: Service) -> str | None:
@@ -42,6 +45,8 @@ def root_folder_for(arr: Service) -> str | None:
         return f"{MEDIA_ROOT}/{ROOT_FOLDERS[arr.role]}"
     if arr.name == f"{arr.role}{FOURK}":
         return f"{MEDIA_ROOT}/{ROOT_FOLDERS[arr.role]}-4K"
+    if arr.name == ANIME:
+        return f"{MEDIA_ROOT}/{ANIME_LIBRARY}"
     return None
 
 
@@ -765,12 +770,12 @@ def prowlarr_flaresolverr_task(ctx: SetupContext, prowlarr: Service, solver: Ser
 def plex_library_task(
     ctx: SetupContext, plex: Service, role: str, instance: Service | None = None
 ) -> Task:
-    """A Plex library on a role's folder; for a 4K instance, "Movies 4K" on its own."""
+    """A Plex library on a role's folder; one of its own for a 4K or anime instance."""
     title_name, kind, agent, scanner = PLEX_LIBRARIES[role]
     folder = f"{MEDIA_ROOT}/{ROOT_FOLDERS[role]}"
     task_id = f"{plex.name}:{role}"
     if instance is not None:
-        title_name = f"{title_name} 4K"
+        title_name = ANIME_LIBRARY if instance.name == ANIME else f"{title_name} 4K"
         folder = root_folder_for(instance) or folder
         task_id = f"{plex.name}:{instance.name}"
     wanted_prefs = PLEX_LIBRARY_PREFS.get(kind, {})
@@ -1266,6 +1271,39 @@ def seerr_4k_task(ctx: SetupContext, seerr: Service, arr: Service) -> Task:
     return Task(f"seerr:{arr.name}", "Seerr", f"4K requests to {arr.name}", check)
 
 
+def seerr_anime_task(ctx: SetupContext, seerr: Service) -> Task:
+    """Seerr has to know the Anime library, or it never marks an anime request available.
+
+    Which Sonarr a request goes to is not something Seerr can choose by anime: it sends
+    every series to its default one (``resolveService`` in its source). The Anime page's
+    "Move new anime by itself" takes it from there.
+    """
+    steps = (
+        "In Seerr: Settings, Plex, Sync Libraries, then switch on Anime. Seerr sends every "
+        "series request to its default Sonarr, anime included, so leave your first Sonarr as "
+        "the default and, on Library, Anime here, turn on Move new anime by itself."
+    )
+
+    def check() -> tuple[str, str]:
+        path = ctx.appdata / seerr.name / "settings.json"
+        try:
+            settings = json.loads(safefs.read_text(path, base=ctx.appdata))
+        except (OSError, ValueError, RecursionError):
+            return "manual", steps
+        plex = settings.get("plex") if isinstance(settings, dict) else None
+        libraries = plex.get("libraries") if isinstance(plex, dict) else None
+        for library in libraries if isinstance(libraries, list) else []:
+            if (
+                isinstance(library, dict)
+                and ANIME_LIBRARY.lower() in str(library.get("name", "")).lower()
+                and _truthy(library.get("enabled"))
+            ):
+                return "done", f"Seerr looks in the '{library.get('name')}' library"
+        return "manual", steps
+
+    return Task(f"seerr:{ANIME}", "Seerr", "Anime requests", check)
+
+
 # -- plan ----------------------------------------------------------------------
 def build_tasks(ctx: SetupContext) -> list[Task]:
     found = ctx.found
@@ -1391,6 +1429,8 @@ def build_tasks(ctx: SetupContext) -> list[Task]:
                 if arr.name == f"{role}{FOURK}" and role in ("radarr", "sonarr"):
                     tasks.append(plex_library_task(ctx, plex, role, arr))
                     tasks.append(plex_sharing_task(plex, arr))
+                elif arr.name == ANIME:
+                    tasks.append(plex_library_task(ctx, plex, role, arr))
     bazarr, seerr = found.first("bazarr"), found.first("seerr")
     if bazarr:
         tasks.append(bazarr_task(ctx, bazarr))
@@ -1400,6 +1440,8 @@ def build_tasks(ctx: SetupContext) -> list[Task]:
             for arr in found.installed(role):
                 if arr.name == f"{role}{FOURK}":
                     tasks.append(seerr_4k_task(ctx, seerr, arr))
+                elif arr.name == ANIME:
+                    tasks.append(seerr_anime_task(ctx, seerr))
     return tasks
 
 

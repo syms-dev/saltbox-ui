@@ -26,14 +26,16 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from .. import __version__, safefs, selfupdate
-from ..appsetup.tasks import MEDIA_ROOT
+from ..anime import INSTANCE as ANIME_INSTANCE
+from ..anime import Anime
+from ..appsetup.tasks import ANIME_LIBRARY, MEDIA_ROOT, ROOT_FOLDERS
 from ..catalog import Catalog
 from ..config import ConfigService, Inventory
 from ..fourk import INSTANCE as FOURK_INSTANCE
 from ..fourk import FourK
 from ..layout import Layout
 from ..releasenotes import ReleaseNotes
-from ..runner import SbRunner
+from ..runner import JobRunning, SbRunner
 from ..shared import Busy, Shared
 from ..state.containers import invalidate_containers
 from ..yamlio import DuplicateKeys
@@ -50,6 +52,8 @@ TOKEN_FILENAME = "api-token"
 PROXY_TOKEN_FILENAME = "proxy-token"
 
 
+# Minutes the anime Sonarr gets to start and answer before connecting it is left to you.
+ANIME_SETUP_TRIES = 30
 # When this process started: a page that sees it change knows the daemon restarted.
 STARTED_AT = time.time()
 
@@ -109,6 +113,7 @@ class Services:
     dismissals: Dismissals = field(init=False)
     doctor: DoctorService = field(init=False)
     fourk: FourK = field(init=False)
+    anime: Anime = field(init=False)
     # Answers several requests share, by name (see ``shared``).
     _shared: dict[str, Shared] = field(default_factory=dict, init=False, repr=False)
 
@@ -144,6 +149,12 @@ class Services:
             f"{MEDIA_ROOT}/Movies-4K",
             plex=self._plex_client,
         )
+        self.anime = Anime(
+            self.layout.state_dir / "anime.json",
+            self._anime_clients,
+            f"{MEDIA_ROOT}/{ANIME_LIBRARY}",
+            moved=self._scan_shows,
+        )
         # A job can fix (or cause) what the Doctor found: check again on the next read.
         self.jobs.on_finish.append(lambda job: self.doctor.forget())
         # What this process loaded, to tell after an update whether a restart is due.
@@ -169,6 +180,95 @@ class Services:
             return None
         transport = getattr(setup, "transport", None)
         return arr_client(hd, transport), arr_client(uhd, transport)
+
+    def _anime_clients(self) -> Any:
+        """The first and the anime Sonarr's API clients, or None until both are set up."""
+        if not (self.layout.appdata / ANIME_INSTANCE).is_dir():
+            return None
+        from ..appsetup import AppSetup
+        from ..appsetup.discover import arr_client
+
+        setup = (self.app_setup_factory or AppSetup)(self.layout)
+        by_name = {s.name: s for s in setup.discover().installed("sonarr")}
+        tv, anime = by_name.get("sonarr"), by_name.get(ANIME_INSTANCE)
+        if tv is None or anime is None or not tv.api_key or not anime.api_key:
+            return None
+        transport = getattr(setup, "transport", None)
+        return arr_client(tv, transport), arr_client(anime, transport)
+
+    def _scan_shows(self) -> None:
+        """Have Plex look at TV Shows and Anime again: shows changed folder, and Sonarr
+        reports a finished download, not that."""
+        from ..appsetup.http import SetupError
+
+        folders = {f"{MEDIA_ROOT}/{ROOT_FOLDERS['sonarr']}", self.anime.folder}
+        try:
+            plex = self._plex_client()
+            if plex is None:
+                return
+            data = plex.get("/library/sections") or {}
+            for section in (data.get("MediaContainer") or {}).get("Directory") or []:
+                paths = {str(p.get("path", "")).rstrip("/") for p in section.get("Location") or []}
+                if paths & folders:
+                    plex.request("GET", f"/library/sections/{section.get('key')}/refresh")
+        except SetupError as error:
+            log.warning("Plex was not told about moved shows: %s", error)
+
+    # -- setting the anime Sonarr up, by itself ------------------------------------------
+    def anime_tasks(self, *, apply: bool) -> list[Any]:
+        """Connect apps' steps for the anime Sonarr alone (and SABnzbd's categories)."""
+        from ..appsetup import AppSetup
+        from ..appsetup.tasks import apply_all, check_all
+
+        tasks = [
+            task
+            for task in (self.app_setup_factory or AppSetup)(self.layout).tasks()
+            if ANIME_INSTANCE in task.id.split(":") or task.id.endswith(":categories")
+        ]
+        return apply_all(tasks) if apply else check_all(tasks)
+
+    def anime_connect(self) -> list[Any]:
+        """Connect it, then give it its profile through Recyclarr when that is in use."""
+        tasks = self.anime_tasks(apply=True)
+        try:
+            self._anime_profile()
+        except ValueError as error:  # RecyclarrError: its folder can't be written
+            log.warning("the anime profile was not saved: %s", error)
+        return tasks
+
+    def _anime_profile(self) -> None:
+        """Add the anime Sonarr to a recyclarr.yml this app wrote, and sync. One written by
+        hand is left alone, and so is a Recyclarr that was never set up."""
+        from .. import recyclarr
+        from ..appsetup import AppSetup
+
+        found = (self.app_setup_factory or AppSetup)(self.layout).discover()
+        status = recyclarr.status(self.layout, found, {})
+        if not (status["installed"] and status["config_exists"] and status["managed"]):
+            return
+        if ANIME_INSTANCE in status["missing"]["sonarr"]:
+            recyclarr.write_config(self.layout, found, status["selected"])
+            self.__dict__.pop("_redactor", None)  # the new secrets.yml holds keys to hide
+            self.anime.update(sync=True)
+        if self.anime.state().get("sync"):
+            try:
+                self.jobs.start_recyclarr()
+            except JobRunning:
+                return  # another job is running: the next minute tries again
+            self.anime.update(sync=False)
+
+    def anime_tick(self) -> None:
+        """Every minute: finish setting the anime Sonarr up once it runs, then its moves."""
+        state = self.anime.state()
+        tries = state.get("setup")
+        if isinstance(tries, int) and not self.jobs.busy and self._anime_clients() is not None:
+            tasks = self.anime_connect()
+            left = [t for t in tasks if t.status in ("error", "todo")]
+            tries += 1
+            self.anime.update(setup=tries if left and tries < ANIME_SETUP_TRIES else None)
+        elif state.get("sync") and not self.jobs.busy:
+            self._anime_profile()
+        self.anime.tick()
 
     def _plex_client(self) -> Any:
         """Plex's API client, signed in with the token Saltbox keeps; None without one."""

@@ -1,10 +1,29 @@
-import { ChevronRight, Disc3, MonitorPlay, SlidersHorizontal, Sprout } from 'lucide-react';
+import { ChevronRight, Clapperboard, Disc3, MonitorPlay, SlidersHorizontal, Sprout } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { useDiscImages, useFourK, useFourKFilms, useFourKFound, useRecyclarr, useSeeding } from '../api/queries';
-import type { DiscImages, FourK, FourKFilms, FourKFound, RecyclarrStatus, SeedingStatus } from '../api/types';
+import {
+  useAnime,
+  useAnimeShows,
+  useDiscImages,
+  useFourK,
+  useFourKFilms,
+  useFourKFound,
+  useRecyclarr,
+  useSeeding,
+} from '../api/queries';
+import type {
+  Anime,
+  AnimeShows,
+  DiscImages,
+  FourK,
+  FourKFilms,
+  FourKFound,
+  RecyclarrStatus,
+  SeedingStatus,
+} from '../api/types';
 import { StatusDot } from '../components/status-dot';
 import { formatRelative } from '../format';
+import { AnimeCard, animeStep } from './anime-card';
 import { DiscImagesCard } from './disc-images-card';
 import { FourKCard, fourkStep } from './fourk-card';
 import styles from './library-page.module.css';
@@ -36,6 +55,28 @@ export function fourkStatus(
   if (toMove > 0) return { label: `${plural(toMove, '4K film')} to move out of Movies`, tone: 'warn' };
   if ((found?.moving ?? 0) > 0) return { label: `Moving ${plural(found?.moving ?? 0, 'film')}`, tone: 'muted' };
   return { label: films?.marked == null ? 'Ready' : `${plural(films.marked, 'film')} in 4K`, tone: 'ok' };
+}
+
+export function animeStatus(anime: Anime | undefined, shows: AnimeShows | undefined): SectionStatus {
+  if (anime === undefined) return READING;
+  const step = animeStep(anime);
+  if (step === 'sonarr') return { label: 'Needs Sonarr first', tone: 'muted' };
+  if (step === 'install') return { label: 'Not set up', tone: 'muted' };
+  if (step === 'starting') return { label: 'Sonarr Anime is starting', tone: 'muted' };
+  if (step === 'connect') {
+    return anime.connecting
+      ? { label: 'Sonarr Anime is being connected', tone: 'muted' }
+      : { label: 'Set up: connect Sonarr Anime', tone: 'warn' };
+  }
+  if (shows === undefined) return { label: 'Ready', tone: 'ok' };
+  if (shows.failed.length > 0) {
+    return { label: `${plural(shows.failed.length, 'show')} could not be moved`, tone: 'warn' };
+  }
+  if (shows.waiting.length > 0) return { label: `${plural(shows.waiting.length, 'move')} waiting`, tone: 'warn' };
+  if (shows.moving > 0) return { label: `Moving ${plural(shows.moving, 'show')}`, tone: 'muted' };
+  const toMove = shows.shows.filter((show) => show.blocked === '').length;
+  if (toMove > 0) return { label: `${plural(toMove, 'anime show')} still in TV Shows`, tone: 'warn' };
+  return { label: `${plural(shows.in_anime, 'show')} in Anime`, tone: 'ok' };
 }
 
 export function profilesStatus(status: RecyclarrStatus | undefined): SectionStatus {
@@ -107,6 +148,8 @@ export function LibraryPage(): React.ReactNode {
   const ready = fourk.data !== undefined && fourkStep(fourk.data) === 'ready';
   const found = useFourKFound(ready);
   const films = useFourKFilms('', ready);
+  const anime = useAnime();
+  const shows = useAnimeShows('', anime.data !== undefined && animeStep(anime.data) === 'ready');
   const recyclarr = useRecyclarr();
   const seeding = useSeeding();
   const discs = useDiscImages();
@@ -120,6 +163,13 @@ export function LibraryPage(): React.ReactNode {
           summary="Everything in 1080p; 4K only for the films you choose"
           title="4K copies"
           to="/library/4k"
+        />
+        <Row
+          icon={<Clapperboard size={22} />}
+          status={animeStatus(anime.data, shows.data)}
+          summary="Anime series in a library of their own, apart from TV Shows"
+          title="Anime"
+          to="/library/anime"
         />
         <Row
           icon={<SlidersHorizontal size={22} />}
@@ -149,6 +199,10 @@ export function LibraryPage(): React.ReactNode {
 
 export function FourKPage(): React.ReactNode {
   return <FourKCard page />;
+}
+
+export function AnimePage(): React.ReactNode {
+  return <AnimeCard page />;
 }
 
 export function ProfilesPage(): React.ReactNode {

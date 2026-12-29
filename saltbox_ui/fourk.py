@@ -195,6 +195,43 @@ def hd_profile_for(profiles: list[dict[str, Any]]) -> dict[str, Any] | None:
     return hd[0] if hd else None
 
 
+def run_progress(state: dict[str, Any], now: float | None = None) -> dict[str, Any] | None:
+    """How a run of moves is going: done of total, the one moving now, how many wait,
+    and the time left at the speed the finished moves went (None before the first)."""
+    moving = state.get("moving") or {}
+    if not moving:
+        return None
+    now = time.time() if now is None else now
+    steps = list(moving.values())
+    current = next((s for s in steps if s.get("state") == "moving"), None)
+    history = state.get("history") or []
+    seconds = sum(float(h.get("seconds") or 0) for h in history)
+    moved = sum(int(h.get("size") or 0) for h in history)
+    rate = moved / seconds if seconds > 0 and moved > 0 else None
+    remaining = sum(int(s.get("size") or 0) for s in steps if s.get("state") != "finishing")
+    eta = None
+    sized = all(int(s.get("size") or 0) > 0 for s in steps)
+    if rate and sized:
+        eta = remaining / rate
+        if current is not None and current.get("started"):
+            eta = max(0.0, eta - (now - float(current["started"])))
+    batch = state.get("batch") or {}
+    return {
+        "total": int(batch.get("total") or len(steps)),
+        "done": int(batch.get("done") or 0),
+        "waiting": sum(1 for s in steps if s.get("state", "waiting") == "waiting"),
+        "current": None
+        if current is None
+        else {
+            "title": current.get("title"),
+            "size": int(current.get("size") or 0),
+            "started": current.get("started"),
+        },
+        "bytes_per_second": rate,
+        "seconds_left": eta,
+    }
+
+
 class FourK:
     def __init__(
         self,
@@ -627,41 +664,7 @@ class FourK:
         return finished
 
     def progress(self, now: float | None = None) -> dict[str, Any] | None:
-        """How a run of moves is going: done of total, the film moving now, how many wait,
-        and the time left at the speed the finished moves went (None before the first)."""
-        state = self._state()
-        moving = state.get("moving") or {}
-        if not moving:
-            return None
-        now = time.time() if now is None else now
-        steps = list(moving.values())
-        current = next((s for s in steps if s.get("state") == "moving"), None)
-        history = state.get("history") or []
-        seconds = sum(float(h.get("seconds") or 0) for h in history)
-        moved = sum(int(h.get("size") or 0) for h in history)
-        rate = moved / seconds if seconds > 0 and moved > 0 else None
-        remaining = sum(int(s.get("size") or 0) for s in steps if s.get("state") != "finishing")
-        eta = None
-        sized = all(int(s.get("size") or 0) > 0 for s in steps)
-        if rate and sized:
-            eta = remaining / rate
-            if current is not None and current.get("started"):
-                eta = max(0.0, eta - (now - float(current["started"])))
-        batch = state.get("batch") or {}
-        return {
-            "total": int(batch.get("total") or len(steps)),
-            "done": int(batch.get("done") or 0),
-            "waiting": sum(1 for s in steps if s.get("state", "waiting") == "waiting"),
-            "current": None
-            if current is None
-            else {
-                "title": current.get("title"),
-                "size": int(current.get("size") or 0),
-                "started": current.get("started"),
-            },
-            "bytes_per_second": rate,
-            "seconds_left": eta,
-        }
+        return run_progress(self._state(), now)
 
     # -- the schedule ----------------------------------------------------------------------
     def tick(self, clock: Callable[[], float] = time.monotonic) -> dict[str, Any] | None:

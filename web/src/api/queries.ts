@@ -35,6 +35,8 @@ import type {
   SeedingStatus,
   SelfStatus,
   Doctor,
+  Anime,
+  AnimeShows,
   FourK,
   FourKFilms,
   FourKFound,
@@ -501,6 +503,72 @@ export function useSyncFourK(): UseMutationResult<FourKSyncResult, Error, boolea
   return useMutation({
     mutationFn: (confirmed) => apiPost<FourKSyncResult>(API_ROUTES.FOURK_SYNC, { confirmed }),
     onSettled: () => void client.invalidateQueries({ queryKey: ['fourk-films'] }),
+  });
+}
+
+/** Where the anime library stands; read again while it is setting itself up. */
+export function useAnime(): UseQueryResult<Anime> {
+  return useQuery({
+    queryFn: ({ signal }) => apiFetch<Anime>(API_ROUTES.ANIME, { signal }),
+    queryKey: ['anime'],
+    refetchInterval: (query) => (query.state.data?.connecting === true ? 15_000 : false),
+    staleTime: 30_000,
+  });
+}
+
+/** Add sonarranime to Saltbox's Sonarr instances and install it, as a job. */
+export function useSetupAnime(): UseMutationResult<Job, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiPost<Job>(API_ROUTES.ANIME_SETUP),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['anime'] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.JOBS] });
+    },
+  });
+}
+
+/** Connect the anime Sonarr now instead of waiting for it to happen by itself. */
+export function useConnectAnime(): UseMutationResult<SetupResponse, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiPost<SetupResponse>(API_ROUTES.ANIME_CONNECT),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['anime'] });
+      void client.invalidateQueries({ queryKey: ['anime-shows'] });
+    },
+  });
+}
+
+/** Anime in the first Sonarr (or shows matching `query`), and how moves are going. */
+export function useAnimeShows(query: string, enabled: boolean): UseQueryResult<AnimeShows> {
+  return useQuery<AnimeShows>({
+    enabled,
+    placeholderData: (previous) => previous,
+    queryFn: ({ signal }) =>
+      apiFetch<AnimeShows>(`${API_ROUTES.ANIME_SHOWS}?q=${encodeURIComponent(query)}`, { signal }),
+    queryKey: ['anime-shows', query],
+    // Reading it also carries the moves on, so they finish sooner while someone watches.
+    refetchInterval: (q) => ((q.state.data?.moving ?? 0) > 0 ? 10_000 : false),
+    staleTime: 30_000,
+  });
+}
+
+/** Move these shows, files and all, from the first Sonarr to Sonarr Anime. */
+export function useMoveAnime(): UseMutationResult<FourKMoveResult, Error, number[]> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (tvdbIds) => apiPost<FourKMoveResult>(API_ROUTES.ANIME_MOVE, { tvdb_ids: tvdbIds }),
+    onSettled: () => void client.invalidateQueries({ queryKey: ['anime-shows'] }),
+  });
+}
+
+/** Whether anime that turns up in the first Sonarr is moved without being asked. */
+export function useAnimeAuto(): UseMutationResult<{ auto: boolean }, Error, boolean> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (on) => apiPut<{ auto: boolean }>(API_ROUTES.ANIME_AUTO, { on }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['anime-shows'] }),
   });
 }
 

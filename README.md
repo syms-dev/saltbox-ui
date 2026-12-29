@@ -128,8 +128,8 @@ have new images (Traefik and Authelia included, minus any you exclude) and
 sends you one summary. It leaves Saltbox itself alone, because `sb update` is
 meant to be run by a person.
 
-Library is a short overview of four jobs, each with a line on how it stands and
-a page of its own: 4K copies, quality profiles, seeding and disc images. It
+Library is a short overview of five jobs, each with a line on how it stands and
+a page of its own: 4K copies, anime, quality profiles, seeding and disc images. It
 sets up quality profiles through Recyclarr (TRaSH Guides
 profiles, written to `/opt/recyclarr` with API keys read from the apps). It
 counts how many shows and films use each profile and has a button to move
@@ -161,6 +161,18 @@ is deleted) and your Radarr then search for a 1080p copy. A film on a profile
 that accepts 4K (such as Any) is put on a 1080p one once its 4K file has gone
 and before the search, so Radarr can't fetch 4K again.
 
+Anime, also on Library, gives anime series a library of their own (anime films stay in
+Movies). It sets up a second Sonarr (`sonarranime`, keeping its shows in `Anime`), which
+then connects itself like the first, with an Anime library in Plex and the TRaSH Guides
+anime profile through Recyclarr when the profiles were saved here. Anime already in TV
+Shows is listed (by its genre or series type in Sonarr, or as Japanese animation), and the
+shows you pick are moved: your first Sonarr moves the folder, Sonarr Anime takes the show
+over with the same episodes monitored, and only when it has every episode does the first
+Sonarr forget the show. No file is ever deleted by a move, and one that can't finish says
+why. Seerr sends every series request to its default Sonarr and can't choose another for
+anime, so an optional setting moves new anime across once its downloads are in. Bazarr
+follows only one Sonarr, so it does not fetch subtitles for the shows in Anime.
+
 Config is the YAML files `sb` reads, with the same validation as
 `sb validate-config`.
 
@@ -176,16 +188,16 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 1.0.0. It does what I set out to make, and I use it on my own server. That is
+Version 1.1.0. It does what I set out to make, and I use it on my own server. That is
 still the only real server it has run on, so on yours, expect to be the first to try
 some of it. It comes as it is: I fix what I can, and nothing more is planned beyond
 the open issues, which anyone is welcome to pick up.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 594 tests; pass on Python 3.12 and 3.14 |
+| Python tests (pytest) | 611 tests; pass on Python 3.12 and 3.14 |
 | Web unit tests (Vitest) | 145 tests pass |
-| End-to-end tests (Playwright, Chromium) | 86 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
+| End-to-end tests (Playwright, Chromium) | 89 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it; it also updates the last release to it and checks that a broken update is undone |
 | Real servers | **One**: Ubuntu 26.04, Python 3.14, local drives pooled with mergerfs, Plex, qBittorrent behind Gluetun (ProtonVPN) |
 
@@ -264,7 +276,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=1.0.0
+V=1.1.0
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```
