@@ -1001,7 +1001,8 @@ def test_a_long_sabnzbd_ini_does_not_stall(tmp_path: Path) -> None:
     assert sabnzbd_api_key(app / "sabnzbd.ini", tmp_path) == "abcDEF123456"
 
 
-def test_a_bazarr_config_with_merge_keys_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("keys", [20_000, 7_000])  # too long, and short but growing
+def test_a_bazarr_config_with_merge_keys_is_refused(tmp_path: Path, keys: int) -> None:
     import time
 
     from saltbox_ui.appsetup.tasks import read_bazarr_settings
@@ -1010,7 +1011,7 @@ def test_a_bazarr_config_with_merge_keys_is_refused(tmp_path: Path) -> None:
     cfg.mkdir(parents=True)
     bomb = (
         "g: &b {"
-        + ", ".join(f"k{i}: 1" for i in range(20_000))
+        + ", ".join(f"k{i}: 1" for i in range(keys))
         + "}\n"
         + "".join(f"m{i}: {{<<: *b}}\n" for i in range(2_000))
     )

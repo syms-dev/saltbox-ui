@@ -56,8 +56,9 @@ def load_plain_text(text: str) -> Any:
 
 
 # An app's own settings file is a few KB. YAML can name a block once and repeat it by
-# reference, so a small file can stand for gigabytes once loaded.
-APP_FILE_CHARS = 256 * 1024
+# reference, so a small file can stand for gigabytes once loaded. Reading one to find that
+# out takes time in step with its length, hence the first limit.
+APP_FILE_CHARS = 128 * 1024
 APP_FILE_NODES = 50_000
 
 

@@ -183,7 +183,7 @@ the open issues, which anyone is welcome to pick up.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 593 tests; pass on Python 3.12 and 3.14 |
+| Python tests (pytest) | 594 tests; pass on Python 3.12 and 3.14 |
 | Web unit tests (Vitest) | 145 tests pass |
 | End-to-end tests (Playwright, Chromium) | 86 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it; it also updates the last release to it and checks that a broken update is undone |
