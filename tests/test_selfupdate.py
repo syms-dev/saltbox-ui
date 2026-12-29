@@ -154,7 +154,10 @@ def fake_npm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return log
 
 
-def test_updating_a_source_checkout_pulls_and_rebuilds(checkout, fake_npm: Path, capfd) -> None:
+def test_updating_a_source_checkout_pulls_and_rebuilds(
+    checkout, fake_npm: Path, monkeypatch, capfd
+) -> None:
+    monkeypatch.setattr(selfupdate, "starts", lambda version=None: True)
     clone, work = checkout
     source = clone / "ui"
     loaded = selfupdate.head_commit(source)
@@ -197,6 +200,7 @@ def test_a_failing_build_or_a_diverged_checkout_fails_the_update(
 def test_changed_dependencies_are_installed_before_the_rebuild(
     checkout, fake_npm: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(selfupdate, "starts", lambda version=None: True)
     clone, work = checkout
     source = clone / "ui"
     push_change(work, "pyproject.toml", "[project]\nname = 'saltbox-ui'\nversion = '2'\n")
@@ -320,6 +324,7 @@ def test_only_this_projects_wheel_is_ever_installed(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(
         selfupdate, "download", lambda url, target: target.write_bytes(b"x") and "cd" * 32
     )
+    monkeypatch.setattr(selfupdate, "_has_pip", lambda: True)
     assert selfupdate.update_wheel(lambda url: release()) == 1
     assert ran == [] and "does not match its checksum" in capfd.readouterr().out
 
@@ -358,6 +363,7 @@ def test_a_source_update_that_fails_is_finished_by_the_next_run(
     """A source update that pulled and then failed at pip used to be skipped as 'up to date',
     leaving the daemon to restart without its new dependency. A marker makes the next run
     finish it, and the status reports it as still available meanwhile."""
+    monkeypatch.setattr(selfupdate, "starts", lambda version=None: True)
     clone, work = checkout
     source = clone / "ui"
     push_change(work, "pyproject.toml", "[project]\nname = 'saltbox-ui'\nversion = '2'\n")
