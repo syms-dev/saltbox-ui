@@ -21,8 +21,8 @@ export function newerLine(status: SelfStatus): string {
   return `New commits are available${commit === '' ? '' : ` (${commit})`}.`;
 }
 
-/** This app's own version, and the button that updates it. */
-export function SelfUpdateCard(): React.ReactNode {
+/** This app's own version, and the button that updates it. `main`: it may be the page's filled button. */
+export function SelfUpdateCard({ main = true }: { main?: boolean }): React.ReactNode {
   const self = useSelf();
   const jobs = useJobs();
   const check = useCheckSelf();
@@ -46,7 +46,7 @@ export function SelfUpdateCard(): React.ReactNode {
           Check now
         </button>
         <button
-          className={status?.update_available === true ? 'primary' : ''}
+          className={main && status?.update_available === true ? 'primary' : ''}
           disabled={busy || status === undefined || !status.can_update || !status.update_available}
           onClick={() => void actions.updateSelf()}
           type="button"

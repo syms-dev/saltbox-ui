@@ -1183,7 +1183,8 @@ def test_the_update_refuses_what_it_cannot_check(monkeypatch, capfd, tmp_path: P
     assert selfupdate.update_wheel(lambda url: answer) == 1
     assert ran == [] and "no checksum" in capfd.readouterr().out
     answer["assets"][0]["digest"] = "SHA256:" + "AB" * 32  # GitHub's, in capitals
-    assert selfupdate.update_wheel(lambda url: answer) == 0 and len(ran) == 1
+    assert selfupdate.update_wheel(lambda url: answer) == 0
+    assert ["install" in ran[0], ran[1][-2:]] == [True, ["saltbox_ui.selfcheck", version]]
 
     handler = selfupdate._HttpsOnly()
     with pytest.raises(urllib.error.URLError, match="away from https"):

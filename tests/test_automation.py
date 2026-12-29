@@ -87,6 +87,21 @@ def test_events_can_be_switched_off_and_repeats_wait_an_hour(setup) -> None:
     assert len(apprise.sent) == 1
 
 
+def test_a_drive_that_stops_answering_is_reported_once(setup, monkeypatch) -> None:
+    svc, apprise, state = setup
+    monkeypatch.setattr(svc.updates, "cached", lambda: {"images": {}, "repos": []})
+    svc.automation.tick()
+    stuck = {"path": "/mnt/remote", "percent": 95.0, "stalled": True}
+    state["disks"] = [stuck]
+    svc.automation.tick()
+    svc.automation.tick()
+    assert [title for _, title, _ in apprise.sent] == ["/mnt/remote is not answering"]
+    state["disks"] = [{**stuck, "stalled": False, "percent": 40.0}]
+    svc.automation.tick()
+    assert svc.automation._stalled == set()  # it can be reported again
+    assert len(apprise.sent) == 1
+
+
 def test_monitor_alerts_on_changes_only(setup, monkeypatch) -> None:
     svc, apprise, state = setup
     monkeypatch.setattr(svc.updates, "cached", lambda: {"images": {}, "repos": []})

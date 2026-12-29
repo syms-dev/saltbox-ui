@@ -15,8 +15,8 @@ export function repoLine(repo: RepoStatus): string {
   return `${name} at ${repo.commit}${unusual ? ` (branch ${repo.branch})` : ''}${remote}`;
 }
 
-/** Whether the Saltbox checkouts are behind their branches, and a button that runs `sb update`. */
-export function SaltboxUpdates(): React.ReactNode {
+/** Whether the Saltbox checkouts are behind their branches, and a button that runs `sb update`. `main`: it may be the page's filled button. */
+export function SaltboxUpdates({ main = true }: { main?: boolean }): React.ReactNode {
   const updates = useUpdates();
   const jobs = useJobs();
   const check = useCheckUpdates();
@@ -37,7 +37,7 @@ export function SaltboxUpdates(): React.ReactNode {
           Check now
         </button>
         <button
-          className={behind.length > 0 ? 'primary' : ''}
+          className={main && behind.length > 0 ? 'primary' : ''}
           disabled={busy}
           onClick={() => void actions.updateSaltbox()}
           type="button"

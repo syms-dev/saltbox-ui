@@ -1015,9 +1015,9 @@ def test_a_bazarr_config_with_merge_keys_is_refused(tmp_path: Path) -> None:
         + "".join(f"m{i}: {{<<: *b}}\n" for i in range(2_000))
     )
     (cfg / "config.yaml").write_text(bomb)
-    start = time.monotonic()
+    start = time.process_time()  # its own work, however busy the machine is
     assert read_bazarr_settings(tmp_path / "bazarr", tmp_path) is None
-    assert time.monotonic() - start < 2.0
+    assert time.process_time() - start < 2.0
     (cfg / "config.yaml").write_text("general:\n  auth:\n    apikey: x\n")
     assert read_bazarr_settings(tmp_path / "bazarr", tmp_path) == {
         "general": {"auth": {"apikey": "x"}}

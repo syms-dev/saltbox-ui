@@ -8,7 +8,9 @@ How depends on how it was installed:
   into the environment the daemon runs from.
 
 Either way the daemon then has to restart to run the new code, which the
-daemon does itself once the update job has finished (``needs_restart``).
+daemon does itself once the update job has finished (``needs_restart``). Before that
+the new code has to show that it starts (``selfcheck``); when it does not, the version
+that was running is put back, and the daemon never stops running it.
 
 ``python -m saltbox_ui.selfupdate`` is the update job's command: it prints what
 it does, line by line, and exits non-zero when a step fails.
@@ -37,12 +39,14 @@ from . import __version__, gitsafe, safefs
 from .state.repos import RepoStatus, check_repo
 
 PROJECT = "syms-dev/saltbox-ui"
-LATEST_RELEASE = f"https://api.github.com/repos/{PROJECT}/releases/latest"
+RELEASES = f"https://api.github.com/repos/{PROJECT}/releases"
+LATEST_RELEASE = f"{RELEASES}/latest"
 UNIT = "saltbox-ui.service"
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}")
 SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 MAX_WHEEL_BYTES = 50 * 1024 * 1024
 MAX_JSON_BYTES = 2 * 1024 * 1024
+CHECK_SECONDS = 180.0
 
 Fetch = Callable[[str], Any]
 
@@ -87,10 +91,10 @@ def fetch_json(url: str) -> Any:
     return json.loads(raw.decode("utf-8"))
 
 
-def latest_release(fetch: Fetch = fetch_json) -> dict[str, str]:
-    """The newest release's version and its wheel's address."""
+def latest_release(fetch: Fetch = fetch_json, url: str = LATEST_RELEASE) -> dict[str, str]:
+    """The newest release's version and its wheel's address (or the release at ``url``)."""
     try:
-        data = fetch(LATEST_RELEASE)
+        data = fetch(url)
     except urllib.error.HTTPError as error:
         if error.code == 404:
             raise RuntimeError(f"no release of {PROJECT} can be read (is it public?)") from error
@@ -227,17 +231,30 @@ def step(
     cwd: Path | None = None,
     owner: tuple[int, int] | None = None,
     env: dict[str, str] | None = None,
+    timeout: float | None = None,
 ) -> int:
     """Run one command, its output going to the job log. ``owner``: run it as that user."""
     say("$ " + " ".join(args))
     try:
         # Never from wherever the job happened to start: Python and pip look for code
         # in the folder they run in.
-        done = subprocess.run(args, cwd=cwd or "/", check=False, env=env, **gitsafe.identity(owner))
+        identity = gitsafe.identity(owner)
+        done = subprocess.run(
+            args, cwd=cwd or "/", check=False, env=env, timeout=timeout, **identity
+        )
         return done.returncode
+    except subprocess.TimeoutExpired:
+        say(f"{args[0]} did not finish within {timeout:.0f} seconds")
+        return 124
     except OSError as error:
         say(f"could not run {args[0]}: {error}")
         return 127
+
+
+def starts(version: str | None = None) -> bool:
+    """Whether the code installed now serves, tried in a process of its own."""
+    args = [sys.executable, "-I", "-m", "saltbox_ui.selfcheck", *([version] if version else [])]
+    return step(args, timeout=CHECK_SECONDS) == 0
 
 
 def source_marker(state_dir: Path | None = None) -> Path:
@@ -296,16 +313,47 @@ def update_source(source: Path, *, state_dir: Path | None = None) -> int:
         if step([sys.executable, "-I", "-m", "pip", "install", "--quiet", "-e", str(source)]) != 0:
             say("pip failed. The new code may need packages that are not installed.")
             return 1
-    npm = shutil.which("npm")
-    if npm is None:
-        say("npm is not installed, so the web app was not rebuilt")
+    if not _build_web(source):
         return 1
-    for arguments in (["ci", "--no-audit", "--no-fund"], ["run", "build"]):
-        if step([npm, *arguments], cwd=source / "web") != 0:
-            return 1
+    if not starts():
+        return _undo_source(source, checkout, owner, str(baseline or ""), marker)
     marker.unlink(missing_ok=True)  # finished: nothing to resume
     say(f"Updated from {str(baseline)[:7]} to {str(after)[:7]}. The daemon restarts now.")
     return 0
+
+
+def _build_web(source: Path) -> bool:
+    npm = shutil.which("npm")
+    if npm is None:
+        say("npm is not installed, so the web app was not rebuilt")
+        return False
+    return all(
+        step([npm, *arguments], cwd=source / "web") == 0
+        for arguments in (["ci", "--no-audit", "--no-fund"], ["run", "build"])
+    )
+
+
+def _undo_source(
+    source: Path, checkout: Path, owner: tuple[int, int] | None, baseline: str, marker: Path
+) -> int:
+    """Put a checkout back to the commit the daemon is running. Always a failed update."""
+    say(f"The new code does not start. Going back to {baseline[:7]}.")
+    # ``--keep`` leaves changes of the owner's own alone, and refuses rather than lose one.
+    back = ["git", "reset", "--keep", baseline]
+    pip = [sys.executable, "-I", "-m", "pip", "install", "--quiet", "-e", str(source)]
+    undone = (
+        re.fullmatch(r"[0-9a-f]{40,64}", baseline) is not None
+        and step(back, cwd=checkout, owner=owner, env=gitsafe.environment(owner)) == 0
+        and step(pip) == 0
+        and _build_web(source)
+    )
+    if undone:
+        marker.unlink(missing_ok=True)
+        say("The version before is back, and the daemon never stopped running it.")
+    else:
+        say("Could not go back by itself. The daemon keeps running until it is restarted;")
+        say(f"before then, run: git -C {checkout} reset --keep {baseline[:12]}")
+    return 1
 
 
 def installer(
@@ -347,35 +395,66 @@ def update_wheel(fetch: Fetch = fetch_json) -> int:
         say(f"Already on the latest release ({__version__}).")
         return 0
     say(f"Installing saltbox-ui {latest['version']} over {__version__}.")
+    how = installer()
+    if how is None:
+        say("Neither pip nor pipx is there to install it with. Nothing was installed.")
+        return 1
+    command, env = how
     # Downloaded first, into a folder only this process can reach, and checked against the
     # checksum GitHub publishes for the file before pip is given anything.
     with tempfile.TemporaryDirectory(prefix="saltbox-ui-update-") as folder:
-        wheel = Path(folder) / latest["url"].rsplit("/", 1)[1]
-        try:
-            found = download(latest["url"], wheel)
-        except (OSError, ValueError, http.client.HTTPException) as error:
-            say(f"could not download {latest['url']}: {error}")
-            return 1
-        expected = latest.get("sha256") or ""
-        if not expected:
-            # Nothing to check the file against is not the same as nothing wrong with it.
-            say("GitHub published no checksum for this release's wheel. Nothing was installed.")
-            say(f"To install it by hand: pipx install --force {latest['url']}")
-            return 1
-        if found != expected:
-            say(f"The download does not match its checksum ({found} is not {expected}).")
+        wheel = _checked_wheel(latest, Path(folder))
+        if wheel is None:
             say("Nothing was installed.")
             return 1
-        say(f"sha256 {found} (matches the release)")
-        how = installer()
-        if how is None:
-            say("Neither pip nor pipx is there to install it with. Nothing was installed.")
+        before = _wheel_of_this_version(fetch, Path(folder))
+        installed = step([*command, str(wheel)], env=env) == 0
+        if installed and starts(latest["version"]):
+            say(f"Installed {latest['version']}. The daemon restarts now.")
+            return 0
+        if not installed and starts(__version__):
+            say(f"It could not be installed. {__version__} is still in place.")
             return 1
-        command, env = how
-        if step([*command, str(wheel)], env=env) != 0:
-            return 1
-    say(f"Installed {latest['version']}. The daemon restarts now.")
-    return 0
+        say(f"{latest['version']} does not start on this server. Going back to {__version__}.")
+        if before is None or step([*command, str(before)], env=env) != 0:
+            say("Could not go back by itself. The daemon keeps running until it is restarted;")
+            say(f"before then, run: pipx install --force {wheel_url(__version__)}")
+        else:
+            say(f"{__version__} is back, and the daemon never stopped running it.")
+    return 1
+
+
+def _checked_wheel(release: dict[str, str], folder: Path) -> Path | None:
+    """The release's wheel, downloaded and matching GitHub's checksum; ``None`` if not."""
+    wheel = folder / release["url"].rsplit("/", 1)[1]
+    try:
+        found = download(release["url"], wheel)
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        say(f"could not download {release['url']}: {error}")
+        return None
+    expected = release.get("sha256") or ""
+    if not expected:
+        # Nothing to check the file against is not the same as nothing wrong with it.
+        say("GitHub published no checksum for this release's wheel.")
+        say(f"To install it by hand: pipx install --force {release['url']}")
+        return None
+    if found != expected:
+        say(f"The download does not match its checksum ({found} is not {expected}).")
+        return None
+    say(f"sha256 {found} (matches the release)")
+    return wheel
+
+
+def _wheel_of_this_version(fetch: Fetch, folder: Path) -> Path | None:
+    """The wheel of the version running now, to go back to if the new one does not start."""
+    try:
+        release = latest_release(fetch, f"{RELEASES}/tags/v{__version__}")
+    except RuntimeError:
+        release = {}
+    wheel = _checked_wheel(release, folder) if release.get("version") == __version__ else None
+    if wheel is None:
+        say(f"{__version__} can't be kept at hand, so this update can't undo itself.")
+    return wheel
 
 
 class _HttpsOnly(urllib.request.HTTPRedirectHandler):

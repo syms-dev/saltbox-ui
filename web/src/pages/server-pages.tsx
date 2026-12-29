@@ -33,7 +33,7 @@ export function PageHead({ children, title }: { children?: React.ReactNode; titl
 export function HealthPage(): React.ReactNode {
   const overview = useOverview();
   if (overview.isPending) return <Loading what="server health" />;
-  if (overview.isError) return <ErrorMessage error={overview.error} prefix="Health" />;
+  if (overview.isLoadingError) return <ErrorMessage error={overview.error} prefix="Health" />;
   const { reboot_required: reboot, units } = overview.data.host;
   return (
     <div className="stack">
@@ -76,7 +76,7 @@ export function HealthPage(): React.ReactNode {
 export function StoragePage(): React.ReactNode {
   const overview = useOverview();
   if (overview.isPending) return <Loading what="storage" />;
-  if (overview.isError) return <ErrorMessage error={overview.error} prefix="Storage" />;
+  if (overview.isLoadingError) return <ErrorMessage error={overview.error} prefix="Storage" />;
   const { disks, mounts } = overview.data.host;
   return (
     <div className="stack">
@@ -93,13 +93,28 @@ export function StoragePage(): React.ReactNode {
                 <div className={styles['diskBody']}>
                   <div className={styles['diskHead']}>
                     <code>{(disk.paths ?? [disk.path]).join(' · ')}</code>
-                    <span className="small">
-                      <strong>{formatBytes(disk.free)}</strong>{' '}
-                      <span className="muted">free of {formatBytes(disk.total)}</span>
-                    </span>
+                    {disk.stalled === true ? (
+                      <StatusDot health={{ label: 'Not answering', tone: 'danger' }} />
+                    ) : (
+                      <span className="small">
+                        <strong>{formatBytes(disk.free)}</strong>{' '}
+                        <span className="muted">free of {formatBytes(disk.total)}</span>
+                      </span>
+                    )}
                   </div>
-                  <Meter label={`${disk.path} ${disk.percent}% used`} percent={disk.percent} />
-                  <span className="muted small">{disk.percent}% used</span>
+                  {disk.stalled === true ? (
+                    <span className="muted small">
+                      {disk.total > 0
+                        ? `Before that, ${formatBytes(disk.free)} of ${formatBytes(disk.total)} were free. `
+                        : ''}
+                      Check its cable or connection, then mount it again or restart the server.
+                    </span>
+                  ) : (
+                    <>
+                      <Meter label={`${disk.path} ${disk.percent}% used`} percent={disk.percent} />
+                      <span className="muted small">{disk.percent}% used</span>
+                    </>
+                  )}
                 </div>
               </li>
             ))}

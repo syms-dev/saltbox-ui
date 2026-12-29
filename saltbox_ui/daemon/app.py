@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gzip
 import hashlib
 import hmac
 import ipaddress
 import logging
+import mimetypes
 import re
 import threading
 import time
@@ -17,8 +19,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
@@ -32,6 +34,7 @@ from ..fourk import FourK
 from ..layout import Layout
 from ..releasenotes import ReleaseNotes
 from ..runner import SbRunner
+from ..shared import Busy, Shared
 from ..state.containers import invalidate_containers
 from ..yamlio import DuplicateKeys
 from .automation import AutomationService
@@ -106,6 +109,18 @@ class Services:
     dismissals: Dismissals = field(init=False)
     doctor: DoctorService = field(init=False)
     fourk: FourK = field(init=False)
+    # Answers several requests share, by name (see ``shared``).
+    _shared: dict[str, Shared] = field(default_factory=dict, init=False, repr=False)
+
+    def shared(self, name: str, ttl: float) -> Shared:
+        """The kept answer called ``name``, renewed by one request at a time."""
+        return self._shared.setdefault(name, Shared(ttl, what=name))
+
+    def forget(self, *names: str) -> None:
+        """Drop kept answers after something they depend on changed."""
+        for name in names:
+            if (kept := self._shared.get(name)) is not None:
+                kept.drop()
 
     def __post_init__(self) -> None:
         self.config = ConfigService(self.layout)
@@ -137,9 +152,7 @@ class Services:
         self.jobs.on_finish.append(self._after_self_update)
         # A Recyclarr sync creates profiles: what Sonarr and Radarr hold is worth reading again.
         self.jobs.on_finish.append(
-            lambda job: (
-                self.__dict__.pop("_recyclarr_usage", None) if job.kind == "recyclarr" else None
-            )
+            lambda job: self.forget("the quality profiles") if job.kind == "recyclarr" else None
         )
 
     def _fourk_clients(self) -> Any:
@@ -184,7 +197,7 @@ class Services:
         """Once the app has updated itself, restart to run the new code."""
         if job.kind != "selfupdate" or job.status != "succeeded":
             return
-        self.__dict__.pop("_self", None)
+        self.forget("the latest version")
         if self.restart is not None:
             self.restart()
         elif selfupdate.needs_restart(self.loaded_commit):
@@ -771,6 +784,7 @@ def create_app(
     app.include_router(router, prefix="/api")
     app.add_exception_handler(RecursionError, _too_deep)
     app.add_exception_handler(DuplicateKeys, _duplicate_keys)
+    app.add_exception_handler(Busy, _busy)
     if services.token:
         if (
             session_verify is None
@@ -814,6 +828,11 @@ async def _too_deep(request: Any, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": "request body is nested too deeply"}, status_code=400)
 
 
+async def _busy(request: Any, error: Exception) -> JSONResponse:
+    """Something this answer needs (Docker, an app) has not answered: say so, do not wait."""
+    return JSONResponse({"detail": str(error)}, status_code=503)
+
+
 async def _duplicate_keys(request: Any, error: Exception) -> JSONResponse:
     """A structured save onto a file with a duplicate key is refused, not silently applied."""
     keys = ", ".join(getattr(error, "keys", []))
@@ -823,18 +842,81 @@ async def _duplicate_keys(request: Any, error: Exception) -> JSONResponse:
     )
 
 
-def _mount_web(app: FastAPI, web_dir: Path) -> None:
-    """Serve the built web app with a single-page fallback to index.html."""
-    root = web_dir.resolve()
+@dataclass
+class _WebFile:
+    stamp: tuple[int, int, int]
+    plain: bytes
+    packed: bytes | None  # gzip, for what shrinks
+    kind: str
+    tag: str
 
-    @app.get("/{path:path}", include_in_schema=False)
-    def spa(path: str) -> FileResponse:
+
+class WebFiles:
+    """The built web app, kept in memory with a compressed copy, read again when it changes."""
+
+    PACKED_KINDS = ("text/", "application/json", "application/manifest+json", "image/svg+xml")
+
+    def __init__(self, web_dir: Path):
+        self.root = web_dir.resolve()
+        self._files: dict[Path, _WebFile] = {}
+
+    def _find(self, path: str) -> Path:
+        index = self.root / "index.html"
         try:
-            candidate = (root / path).resolve() if path else root / "index.html"
-            found = candidate.is_file() and candidate.is_relative_to(root)
+            candidate = (self.root / path).resolve() if path else index
+            found = candidate.is_file() and candidate.is_relative_to(self.root)
         except (OSError, ValueError):  # a NUL byte, or a name too long for the filesystem
             found = False
-        return FileResponse(candidate if found else root / "index.html")
+        return candidate if found else index
+
+    def _load(self, path: Path) -> _WebFile:
+        info = path.stat()
+        stamp = (info.st_mtime_ns, info.st_size, info.st_ino)
+        kept = self._files.get(path)
+        if kept is not None and kept.stamp == stamp:
+            return kept
+        plain = path.read_bytes()
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        packed = gzip.compress(plain, 9, mtime=0) if kind.startswith(self.PACKED_KINDS) else None
+        if packed is not None and len(packed) >= len(plain):
+            packed = None
+        tag = hashlib.sha256(plain).hexdigest()[:32]
+        file = self._files[path] = _WebFile(stamp, plain, packed, kind, tag)
+        return file
+
+    def answer(self, path: str, headers: Headers) -> Response:
+        found = self._find(path)
+        try:
+            file = self._load(found)
+        except OSError:  # replaced this very moment, by an update
+            return JSONResponse({"detail": "the web app is being replaced"}, status_code=503)
+        zipped = file.packed is not None and "gzip" in headers.get("accept-encoding", "").lower()
+        tag = f'"{file.tag}{"-gz" if zipped else ""}"'
+        # A file under /assets has its content's hash in its name, so it never changes; the
+        # page itself names those files and is always asked for again.
+        lasting = found.parent == self.root / "assets"
+        send = {
+            "cache-control": "public, max-age=31536000, immutable" if lasting else "no-cache",
+            "etag": tag,
+            "vary": "Accept-Encoding",
+        }
+        if tag in headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=send)
+        if zipped:
+            send["content-encoding"] = "gzip"
+        body = file.packed if zipped and file.packed is not None else file.plain
+        return Response(body, media_type=file.kind, headers=send)
+
+
+def _mount_web(app: FastAPI, web_dir: Path) -> None:
+    """Serve the built web app with a single-page fallback to index.html."""
+    files = WebFiles(web_dir)
+
+    # ``async``, and from memory: the page must still load, and say what is wrong, when every
+    # worker thread is held up by a slow answer elsewhere.
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(request: Request, path: str) -> Response:
+        return files.answer(path, request.headers)
 
 
 def default_web_dir(layout: Layout) -> Path | None:

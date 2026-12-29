@@ -111,7 +111,7 @@ export function ActivityPage(): React.ReactNode {
   const jobs = useJobs();
   const [failedOnly, setFailedOnly] = useState(false);
   if (jobs.isPending) return <Loading what="activity" />;
-  if (jobs.isError) return <ErrorMessage error={jobs.error} prefix="Activity" />;
+  if (jobs.isLoadingError) return <ErrorMessage error={jobs.error} prefix="Activity" />;
   const busy = jobs.data.busy;
   const failed = jobs.data.jobs.filter((job) => job.status === 'failed');
   const shown = failedOnly ? failed : jobs.data.jobs;

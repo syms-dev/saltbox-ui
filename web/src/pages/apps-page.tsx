@@ -108,7 +108,7 @@ function InstalledRow({ app }: { app: App }): React.ReactNode {
       <span className={styles['rowUpdate']}>
         {app.update_available ? (
           <>
-            <button className="small primary" disabled={busy} onClick={() => void jobs.updateApp(app)} type="button">
+            <button className="small" disabled={busy} onClick={() => void jobs.updateApp(app)} type="button">
               <ArrowUpCircle aria-hidden="true" size={15} /> Update
             </button>
             <UpdateVersions app={app} compact />
@@ -349,12 +349,7 @@ function Discover({ apps }: { apps: App[] }): React.ReactNode {
                 {app.installed ? (
                   <span className={styles['installed']}>Installed</span>
                 ) : (
-                  <button
-                    className="small primary"
-                    disabled={busy}
-                    onClick={() => void jobs.install(app)}
-                    type="button"
-                  >
+                  <button className="small" disabled={busy} onClick={() => void jobs.install(app)} type="button">
                     <PackagePlus aria-hidden="true" size={15} /> Install
                   </button>
                 )}
@@ -376,7 +371,7 @@ function Discover({ apps }: { apps: App[] }): React.ReactNode {
 export function AppsPage({ tab }: { tab: 'discover' | 'installed' }): React.ReactNode {
   const apps = useApps();
   if (apps.isPending) return <Loading what="apps" />;
-  if (apps.isError) return <ErrorMessage error={apps.error} prefix="Apps" />;
+  if (apps.isLoadingError) return <ErrorMessage error={apps.error} prefix="Apps" />;
   const installed = apps.data.filter((app) => app.installed);
   return (
     <div className="stack">

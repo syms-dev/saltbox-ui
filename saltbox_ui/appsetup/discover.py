@@ -144,20 +144,17 @@ def default_resolver(name: str) -> str | None:
         return listed
     if shutil.which("docker") is None:
         return None
-    result = subprocess.run(
-        [
-            "docker",
-            "inspect",
-            "-f",
-            "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
-            "--",
-            name,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=10,
-    )
+    form = "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"
+    try:
+        result = subprocess.run(
+            ["docker", "inspect", "-f", form, "--", name],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     for address in result.stdout.split() if result.returncode == 0 else []:
         found = _container_address(address)
         if found is not None:

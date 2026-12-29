@@ -95,12 +95,55 @@ function describe(body: ErrorBody | null, fallback: string): string {
   return fallback;
 }
 
+/** A read that has had no answer for this long is given up, so the next refresh can ask again. */
+const ANSWER_WITHIN_MS = 90_000;
+
+/** A signal that ends with the caller's own, or when the time is up. */
+function timeLimit(outer: AbortSignal | null | undefined): {
+  signal: AbortSignal;
+  stop: () => void;
+  late: () => boolean;
+} {
+  const control = new AbortController();
+  let expired = false;
+  const cancel = (): void => control.abort(outer?.reason);
+  const timer = setTimeout(() => {
+    expired = true;
+    control.abort();
+  }, ANSWER_WITHIN_MS);
+  if (outer?.aborted === true) cancel();
+  outer?.addEventListener('abort', cancel);
+  return {
+    late: () => expired,
+    signal: control.signal,
+    stop: () => {
+      clearTimeout(timer);
+      outer?.removeEventListener('abort', cancel);
+    },
+  };
+}
+
 /** Fetch JSON from the daemon. Throws `ApiError` for non-2xx responses. */
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set('Accept', 'application/json');
   if (init?.body !== undefined && init.body !== null) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`${BASE}${path}`, { ...init, headers });
+  // Only reads: a change may rightly take minutes, and must not look failed while it runs.
+  if (init?.method === undefined || init.method === 'GET') {
+    const limit = timeLimit(init?.signal);
+    try {
+      return await answer<T>(await fetch(`${BASE}${path}`, { ...init, headers, signal: limit.signal }));
+    } catch (error) {
+      if (limit.late()) throw new ApiError(504, 'the server did not answer in time; trying again');
+      throw error;
+    } finally {
+      limit.stop();
+    }
+  }
+  return answer<T>(await fetch(`${BASE}${path}`, { ...init, headers }));
+}
+
+async function answer<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let body: ErrorBody | null;
     try {

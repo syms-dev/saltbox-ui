@@ -23,9 +23,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 
 import { ApiError, apiFetch, API_ROUTES } from '../api/client';
-import { QUERY_KEYS, useJobs, useMeta, useOverview, useSelf, useUpdates } from '../api/queries';
+import {
+  QUERY_KEYS,
+  useDoctor,
+  useDrives,
+  useJobs,
+  useMeta,
+  useOverview,
+  useProblems,
+  useSelf,
+  useUpdates,
+} from '../api/queries';
 import type { Job, Meta } from '../api/types';
 import { formatDuration } from '../format';
+import { doctorAttention } from '../pages/doctor-card';
+import { driveAttention } from '../pages/drives-card';
+import { problemAttention } from '../pages/problems-card';
 import { CommandPalette } from './command-palette';
 import { ConnectionBanner, StartupBanner, useConnection } from './connection';
 import { useToast } from './feedback';
@@ -34,7 +47,7 @@ import styles from './shell.module.css';
 
 const ICON = 18;
 
-type CountKey = 'health' | 'updates';
+type CountKey = 'apps' | 'health' | 'updates';
 type NavItem = { count?: CountKey; icon: React.ReactNode; label: string; to: string };
 type NavGroup = { items: NavItem[]; title: string | null };
 
@@ -50,7 +63,7 @@ export const NAV: NavGroup[] = [
   },
   {
     items: [
-      { icon: <LayoutGrid aria-hidden="true" size={ICON} />, label: 'Installed', to: '/apps' },
+      { count: 'apps', icon: <LayoutGrid aria-hidden="true" size={ICON} />, label: 'Installed', to: '/apps' },
       { icon: <Compass aria-hidden="true" size={ICON} />, label: 'Discover', to: '/apps/discover' },
     ],
     title: 'Apps',
@@ -81,7 +94,7 @@ export const NAV: NavGroup[] = [
 /** The phone's bottom bar: the four places people go most, and everything else under More. */
 const TABS: NavItem[] = [
   { icon: <House aria-hidden="true" size={22} />, label: 'Home', to: '/' },
-  { icon: <LayoutGrid aria-hidden="true" size={22} />, label: 'Apps', to: '/apps' },
+  { count: 'apps', icon: <LayoutGrid aria-hidden="true" size={22} />, label: 'Apps', to: '/apps' },
   { count: 'updates', icon: <ArrowUpCircle aria-hidden="true" size={22} />, label: 'Updates', to: '/updates' },
   { icon: <Activity aria-hidden="true" size={22} />, label: 'Activity', to: '/activity' },
 ];
@@ -101,19 +114,30 @@ export function isCurrentTab(to: string, path: string): boolean {
 
 type Counts = Record<CountKey, number>;
 
-/** What each counted menu entry has waiting: updates to run, apps that are down. */
+/** What each counted menu entry has waiting. A count is always of what its own page lists,
+ * and the problems Home shows are these same ones. */
 function useCounts(): Counts {
   const overview = useOverview();
   const updates = useUpdates();
   const self = useSelf();
+  const drives = useDrives();
+  const doctor = useDoctor();
+  const problems = useProblems();
   const apps = overview.data?.updates.pending.length ?? 0;
   const saltbox = (updates.data?.repos ?? []).some((repo) => repo.status === 'update') ? 1 : 0;
   const ui = self.data?.update_available === true ? 1 : 0;
   const down = (overview.data?.containers.unhealthy.length ?? 0) + (overview.data?.containers.stopped.length ?? 0);
-  return { health: down + (overview.data?.doctor?.open ?? 0), updates: apps + saltbox + ui };
+  const onHealth = [
+    ...driveAttention(drives.data),
+    ...problemAttention(problems.data),
+    ...doctorAttention(doctor.data),
+  ];
+  const restart = overview.data?.host.reboot_required === true ? 1 : 0;
+  return { apps: down, health: onHealth.length + restart, updates: apps + saltbox + ui };
 }
 
 const COUNT_TITLES: Record<CountKey, (n: number) => string> = {
+  apps: (n) => `${n} app${n === 1 ? '' : 's'} not running well`,
   health: (n) => `${n} problem${n === 1 ? '' : 's'} on Health`,
   updates: (n) => `${n} update${n === 1 ? '' : 's'} available`,
 };
@@ -121,7 +145,7 @@ const COUNT_TITLES: Record<CountKey, (n: number) => string> = {
 function CountBadge({ count, kind }: { count: number; kind: CountKey }): React.ReactNode {
   if (count === 0) return null;
   return (
-    <span className={`${styles['badge']} ${kind === 'health' ? styles['badgeDanger'] : ''}`}>
+    <span className={`${styles['badge']} ${kind === 'updates' ? '' : styles['badgeDanger']}`}>
       <span aria-hidden="true">{count}</span>
       <span className="visually-hidden">, {COUNT_TITLES[kind](count)}</span>
     </span>
@@ -411,7 +435,12 @@ export function Shell(): React.ReactNode {
             >
               <span className={styles['tabIcon']}>
                 {item.icon}
-                {count > 0 ? <span aria-hidden="true" className={styles['tabDot']} /> : null}
+                {count > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className={`${styles['tabDot']} ${item.count === 'apps' ? styles['tabDotDanger'] : ''}`}
+                  />
+                ) : null}
               </span>
               <span>{item.label}</span>
               {count > 0 && item.count !== undefined ? (

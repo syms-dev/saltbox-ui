@@ -21,11 +21,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import safefs
+from . import proc, safefs
 from .state.containers import Runner
 
 SINCE = "24h"
 TAIL = 3000
+MAX_LOG_BYTES = 4 * 1024 * 1024
 MIN_REPEATS = 3  # an unexplained error must recur this often to be listed
 MAX_GROUPS = 5  # per container
 MAX_MESSAGE = 400
@@ -429,15 +430,8 @@ def read_log(name: str, runner: Runner | None = None) -> list[str]:
         code, output = runner(args)
         return output.splitlines() if code == 0 else []
     try:
-        result = subprocess.run(
-            args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            check=False,
-            timeout=30,
-        )
+        # The latest of it, however much a container wrote: eight logs are read at once.
+        result = proc.run(args, timeout=30, limit=MAX_LOG_BYTES, merge=True, tail=True)
     except (OSError, subprocess.TimeoutExpired):
         return []
     return result.stdout.splitlines() if result.returncode == 0 else []
@@ -454,9 +448,8 @@ def scan(
     if not names:
         return {}
     with ThreadPoolExecutor(max_workers=min(8, len(names))) as pool:
-        logs = list(pool.map(lambda name: read_log(name, runner), names))
-    results = {
-        name: analyse(name, lines, cloud=cloud, roots=roots)
-        for name, lines in zip(names, logs, strict=True)
-    }
-    return {name: groups for name, groups in results.items() if groups}
+        # Each log is let go of once it is read through, rather than all of them kept.
+        found = pool.map(
+            lambda name: analyse(name, read_log(name, runner), cloud=cloud, roots=roots), names
+        )
+        return {name: groups for name, groups in zip(names, found, strict=True) if groups}

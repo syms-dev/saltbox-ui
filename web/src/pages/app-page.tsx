@@ -549,7 +549,7 @@ export function AppPage(): React.ReactNode {
   const jobActions = useJobActions();
   const containers = useContainerActions();
   if (detail.isPending) return <Loading what="app" />;
-  if (detail.isError) return <ErrorMessage error={detail.error} prefix="App" />;
+  if (detail.isLoadingError) return <ErrorMessage error={detail.error} prefix="App" />;
   const data = detail.data;
   const installed = data.installed;
   const app = asApp(data, installed);
@@ -605,7 +605,12 @@ export function AppPage(): React.ReactNode {
           )}
           {data.update_available ? (
             <>
-              <button className="primary" disabled={busy} onClick={() => void jobActions.updateApp(app)} type="button">
+              <button
+                className={url === undefined ? 'primary' : ''}
+                disabled={busy}
+                onClick={() => void jobActions.updateApp(app)}
+                type="button"
+              >
                 <ArrowUpCircle aria-hidden="true" size={16} /> Update
               </button>
               <UpdateVersions app={app} />

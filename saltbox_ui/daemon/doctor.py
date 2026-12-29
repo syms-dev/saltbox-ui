@@ -14,11 +14,13 @@ from ..doctor.checks import CHECKS, Check, run_checks
 from ..doctor.fixes import FixError, make_mounts_optional
 from ..doctor.model import Finding
 from ..doctor.probe import Probe
+from ..shared import Busy
 
 log = logging.getLogger("saltbox_ui.doctor")
 
 # The Health page re-reads within this; "Check again" always reads afresh.
 CACHE_SECONDS = 60.0
+BUSY_SECONDS = 30.0
 # How often the monitor runs the checks on its own.
 SCHEDULE_SECONDS = 900.0
 # A finding that went away and came back within this is not alerted again.
@@ -50,6 +52,7 @@ class DoctorService:
         self._lock = threading.Lock()
         self._cached: tuple[float, list[Finding], list[str], float] | None = None
         self._last_scheduled: float | None = None
+        self._changes = 0  # counts ``forget``: a check begun before one is not kept
 
     # -- reading ---------------------------------------------------------------------------
     def probe(self) -> Probe:
@@ -58,19 +61,27 @@ class DoctorService:
         return default_probe(self.svc)
 
     def _scan(self, refresh: bool) -> tuple[list[Finding], list[str], float]:
-        with self._lock:
+        # Another request may be running the checks. Waiting for it is worth a while, not for
+        # ever: a check held up by a drive that stopped answering would hold up every page.
+        if not self._lock.acquire(timeout=BUSY_SECONDS):
+            raise Busy("the checks are still running; try again in a moment")
+        try:
             cached = self._cached
             if not refresh and cached and self.clock() - cached[0] < CACHE_SECONDS:
                 return cached[1], cached[2], cached[3]
+            changes = self._changes
             findings, errors = run_checks(self.probe(), self.checks)
             checked_at = time.time()
-            self._cached = (self.clock(), findings, errors, checked_at)
+            if changes == self._changes:  # else something changed while it looked
+                self._cached = (self.clock(), findings, errors, checked_at)
             return findings, errors, checked_at
+        finally:
+            self._lock.release()
 
     def forget(self) -> None:
         """Drop the kept answer: the next read checks again (after a job changed things)."""
-        with self._lock:
-            self._cached = None
+        self._changes += 1
+        self._cached = None
 
     def results(self, refresh: bool = False) -> dict[str, Any]:
         findings, errors, checked_at = self._scan(refresh)

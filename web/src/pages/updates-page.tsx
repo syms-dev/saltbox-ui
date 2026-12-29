@@ -20,7 +20,7 @@ function AppUpdates(): React.ReactNode {
   const actions = useJobActions();
   const busy = useJobs().data?.busy ?? false;
   if (apps.isPending) return <Loading what="apps" />;
-  if (apps.isError) return <ErrorMessage error={apps.error} prefix="Apps" />;
+  if (apps.isLoadingError) return <ErrorMessage error={apps.error} prefix="Apps" />;
   const pending = apps.data.filter((app) => app.installed && app.update_available);
   const checking = check.isPending || updates.data?.running === true;
   return (
@@ -83,14 +83,21 @@ function AppUpdates(): React.ReactNode {
 
 /** Everything that can be updated, in one place: the apps, Saltbox itself and this web app. */
 export function UpdatesPage(): React.ReactNode {
+  const apps = useApps();
+  const updates = useUpdates();
+  // One filled button on the page: the first section that has something to update.
+  const appsFirst = (apps.data ?? []).filter((app) => app.installed && app.update_available).length > 1;
+  // Not before both are known, so that it doesn't move from one button to another.
+  const known = !apps.isPending && updates.data !== undefined && !updates.data.running;
+  const saltboxNext = (updates.data?.repos ?? []).some((repo) => repo.status === 'update');
   return (
     <div className="stack">
       <PageHead title="Updates">
         New app images, new Saltbox commits and new versions of Saltbox UI. Open an app to read what its update brings.
       </PageHead>
       <AppUpdates />
-      <SaltboxUpdates />
-      <SelfUpdateCard />
+      <SaltboxUpdates main={known && !appsFirst} />
+      <SelfUpdateCard main={known && !appsFirst && !saltboxNext} />
     </div>
   );
 }

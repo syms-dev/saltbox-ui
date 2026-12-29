@@ -38,7 +38,7 @@ export function ConnectPage(): React.ReactNode {
   const confirm = useConfirm();
   const toast = useToast();
   if (setup.isPending) return <Loading what="app connections" />;
-  if (setup.isError) return <ErrorMessage error={setup.error} prefix="Connect apps" />;
+  if (setup.isLoadingError) return <ErrorMessage error={setup.error} prefix="Connect apps" />;
   const { summary, tasks } = setup.data;
   const todo = (summary.todo ?? 0) + (summary.error ?? 0);
 

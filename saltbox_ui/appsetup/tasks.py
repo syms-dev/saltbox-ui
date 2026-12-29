@@ -614,6 +614,7 @@ def autoscan_task(ctx: SetupContext, arr: Service, autoscan: Service) -> Task:
 
 def autoscan_triggers(text: str, role: str) -> list[str]:
     """The trigger names Autoscan's config has for an app role (``triggers.radarr``)."""
+    yamlio.check_app_text(text)
     data = yamlio.load_plain_text(text) or {}
     triggers = data.get("triggers") if isinstance(data, dict) else None
     entries = triggers.get(role) if isinstance(triggers, dict) else None
@@ -624,6 +625,7 @@ def add_autoscan_trigger(text: str, role: str, name: str) -> str:
     """``text`` with a trigger for ``name`` at the role's priority; the rest of the file,
     comments included, is kept. Path rewrites are not copied: they name the first
     instance's folders."""
+    yamlio.check_app_text(text)
     data = yamlio.load_text(text)
     triggers = data.get("triggers") if data is not None else None
     if triggers is None:
@@ -1142,23 +1144,15 @@ def _truthy(value: object) -> bool:
     return isinstance(value, str | int) and str(value).strip().lower() in {"true", "yes", "1"}
 
 
-MERGE_KEY = re.compile(r"<<\s*:")  # a YAML merge key, in block or flow form
-
-
 def read_bazarr_settings(directory: Path, base: Path | None = None) -> dict[str, Any] | None:
     """Bazarr's settings: config/config.yaml (Bazarr 1.4+) or config/config.ini (older)."""
     for candidate in ("config/config.yaml", "config.yaml", "data/config/config.yaml"):
         path = directory / candidate
         text = safefs.read_text_or_none(path, base=base)
         if text is not None:
-            from ..yamlio import load_plain_text
-
-            # Bazarr never writes YAML merge keys; one app rewriting its own config as
-            # thousands of ``<<: *anchor`` copies would expand to gigabytes on load.
-            if MERGE_KEY.search(text):
-                return None
             try:
-                data = load_plain_text(text)
+                yamlio.check_app_text(text)
+                data = yamlio.load_plain_text(text)
             except Exception:  # half-written by Bazarr: treat as not readable yet
                 return None
             return data if isinstance(data, dict) else None

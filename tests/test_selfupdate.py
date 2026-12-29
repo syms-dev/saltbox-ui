@@ -382,3 +382,105 @@ def test_a_source_update_that_fails_is_finished_by_the_next_run(
     assert selfupdate.update_source(source) == 0  # no new commit, but the update is finished
     assert any("pip" in args for args in ran)  # pip ran on the resume despite no new commit
     assert selfupdate.source_update_unfinished() is False
+
+
+def broken_update(monkeypatch: pytest.MonkeyPatch, *, old_wheel: bool, back: int = 0):
+    """A release that installs but does not start, and what the update then runs."""
+    ran: list[list[str]] = []
+
+    def step(args: list[str], **options) -> int:
+        ran.append(args)
+        if args[-2:-1] == ["saltbox_ui.selfcheck"]:
+            return 1 if args[-1] == "9.9.9" else 0
+        return back if __version__ in args[-1] else 0
+
+    def fetch(url: str):
+        if url.endswith(f"/tags/v{__version__}"):
+            if not old_wheel:
+                raise OSError("gone")
+            return release(__version__, url=selfupdate.wheel_url(__version__))
+        return release()
+
+    monkeypatch.setattr(selfupdate, "step", step)
+    monkeypatch.setattr(selfupdate, "download", lambda url, to: to.write_bytes(b"w") and SHA)
+    monkeypatch.setattr(selfupdate, "_has_pip", lambda: True)
+    return ran, selfupdate.update_wheel(fetch)
+
+
+def test_a_version_that_does_not_start_is_replaced_by_the_one_before(monkeypatch, capfd) -> None:
+    ran, code = broken_update(monkeypatch, old_wheel=True)
+    assert code == 1  # a failed job: the daemon is not restarted
+    wheels = [args[-1].rsplit("/", 1)[1] for args in ran if "pip" in args]
+    assert wheels == [
+        "saltbox_ui-9.9.9-py3-none-any.whl",
+        f"saltbox_ui-{__version__}-py3-none-any.whl",
+    ]
+    assert f"{__version__} is back" in capfd.readouterr().out
+
+
+@pytest.mark.parametrize(("old_wheel", "back"), [(False, 0), (True, 1)])
+def test_an_update_that_cannot_undo_itself_says_how(monkeypatch, capfd, old_wheel, back) -> None:
+    _, code = broken_update(monkeypatch, old_wheel=old_wheel, back=back)
+    assert code == 1
+    out = capfd.readouterr().out
+    assert f"pipx install --force {selfupdate.wheel_url(__version__)}" in out
+    assert "is back" not in out
+
+
+def test_a_source_update_that_does_not_start_goes_back(
+    checkout, fake_npm: Path, monkeypatch: pytest.MonkeyPatch, capfd
+) -> None:
+    clone, work = checkout
+    source = clone / "ui"
+    before = selfupdate.head_commit(source)
+    push_change(work, "broken.txt", "broken")
+    real = selfupdate.step
+
+    def step(args: list[str], **options) -> int:
+        if "saltbox_ui.selfcheck" in args:
+            return 1
+        return 0 if "pip" in args else real(args, **options)
+
+    monkeypatch.setattr(selfupdate, "step", step)
+    assert selfupdate.update_source(source) == 1
+    assert selfupdate.head_commit(source) == before
+    assert not (source / "broken.txt").exists()
+    assert selfupdate.source_update_unfinished() is False
+    assert "The version before is back" in capfd.readouterr().out
+
+
+def test_a_check_that_hangs_counts_as_not_starting(capfd) -> None:
+    assert selfupdate.step(["sleep", "20"], timeout=0.2) == 124
+    assert "did not finish" in capfd.readouterr().out
+
+
+def test_the_check_loads_the_daemon_and_writes_nothing(
+    scratch_layout: Layout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd
+) -> None:
+    from saltbox_ui import selfcheck
+
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text('<div id="root"></div>')
+    monkeypatch.setattr("saltbox_ui.layout.Layout.from_env", lambda: scratch_layout)
+    monkeypatch.setattr("saltbox_ui.daemon.app.default_web_dir", lambda layout: web)
+    assert selfcheck.main([__version__]) == 0
+    assert not scratch_layout.state_dir.exists() or not any(scratch_layout.state_dir.iterdir())
+    assert selfcheck.main(["9.9.9"]) == 1
+    (web / "index.html").write_text("no web app")
+    assert selfcheck.main([]) == 1
+    assert "the web app is not in this version" in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("text", ["[]", "7", "{not json", '{"images": [], "later": 1}'])
+def test_saved_files_that_make_no_sense_are_started_over(scratch_layout: Layout, text: str) -> None:
+    """After an update that was undone, a file may be a later version's."""
+    from saltbox_ui.daemon.automation import DEFAULTS
+
+    services = Services(scratch_layout)
+    automation, updates = services.automation, services.updates
+    for path in (automation.settings_path, updates.path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    assert automation.settings()["maintenance"] == DEFAULTS["maintenance"]
+    assert updates.cached()["images"] == {}

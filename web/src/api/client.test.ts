@@ -49,6 +49,39 @@ describe('apiFetch', () => {
   });
 });
 
+describe('a server that never answers', () => {
+  const silent = (): void => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          }),
+      ),
+    );
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is given up on after a while, so the next refresh can ask again', async () => {
+    vi.useFakeTimers();
+    silent();
+    const asked = apiFetch(API_ROUTES.OVERVIEW).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(91_000);
+    expect(await asked).toMatchObject({ status: 504 });
+  });
+
+  it('still stops at once when the page no longer needs it', async () => {
+    silent();
+    const control = new AbortController();
+    const asked = apiFetch(API_ROUTES.OVERVIEW, { signal: control.signal }).catch((e: unknown) => e);
+    control.abort();
+    expect(await asked).toMatchObject({ name: 'AbortError' });
+  });
+});
+
 describe('jobStreamUrl', () => {
   it('matches the page scheme', () => {
     expect(jobStreamUrl('abc', { host: 'saltbox.example.com', protocol: 'https:' })).toBe(

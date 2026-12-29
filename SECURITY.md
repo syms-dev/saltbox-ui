@@ -21,7 +21,7 @@ Ansible roles, its Docker images) belong with
 
 ## Supported versions
 
-Only the newest release is fixed. Update from the web app (System, Update
+Only the newest release is fixed. Update from the web app (Updates, Update
 Saltbox UI) or install the newest wheel.
 
 ## What the daemon trusts, and what it does not

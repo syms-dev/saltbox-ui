@@ -55,6 +55,40 @@ def load_plain_text(text: str) -> Any:
     return _safe().load(text)
 
 
+# An app's own settings file is a few KB. YAML can name a block once and repeat it by
+# reference, so a small file can stand for gigabytes once loaded.
+APP_FILE_CHARS = 256 * 1024
+APP_FILE_NODES = 50_000
+
+
+def check_app_text(text: str) -> None:
+    """Raise ``ValueError`` for YAML from an app that is too large to load, or that grows
+    too large as it is loaded. The app writes it, and this process runs as root."""
+    if len(text) > APP_FILE_CHARS:
+        raise ValueError("the file is too large to be this app's settings")
+    try:
+        root = _rt().compose(text)
+        size = _expanded(root, {}) if root is not None else 0
+    except RecursionError as error:
+        raise ValueError("the file is nested too deeply") from error
+    if size > APP_FILE_NODES:
+        raise ValueError("the file repeats itself too often to be this app's settings")
+
+
+def _expanded(node: Node, known: dict[int, int]) -> int:
+    """How many values ``node`` stands for with every reference in it written out."""
+    if id(node) in known:
+        return known[id(node)]
+    known[id(node)] = APP_FILE_NODES + 1  # a block that contains itself never ends
+    size = 1
+    if isinstance(node, MappingNode):
+        size += sum(_expanded(k, known) + _expanded(v, known) for k, v in node.value)
+    elif isinstance(node, SequenceNode):
+        size += sum(_expanded(item, known) for item in node.value)
+    known[id(node)] = size
+    return size
+
+
 def dump_text(data: Any) -> str:
     buf = io.StringIO()
     _rt().dump(data, buf)

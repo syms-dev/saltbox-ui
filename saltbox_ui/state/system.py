@@ -18,6 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .. import proc
+
 Runner = Callable[[list[str]], tuple[int, str]]
 
 UNITS = {
@@ -37,7 +39,7 @@ def run(args: list[str], timeout: float = 20) -> tuple[int, str]:
     if shutil.which(args[0]) is None:
         return 127, f"{args[0]} is not installed"
     try:
-        done = subprocess.run(args, capture_output=True, text=True, check=False, timeout=timeout)
+        done = proc.run(args, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         return 127, str(error)
     return done.returncode, done.stdout if done.returncode == 0 else done.stderr

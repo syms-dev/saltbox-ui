@@ -51,6 +51,8 @@ class UpdateService:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("images"), dict):
             data = {"checked_at": None, "images": {}}
         data.setdefault("repos", [])
         data["running"] = self.running

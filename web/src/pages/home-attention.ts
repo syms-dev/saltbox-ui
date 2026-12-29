@@ -53,6 +53,18 @@ export function attentionItems(data: Overview, apps: App[] = []): Attention[] {
       tone: 'danger',
     });
   }
+  // First: apps that look broken are often only waiting for this drive.
+  for (const disk of data.host.disks) {
+    if (disk.stalled === true) {
+      items.push({
+        actions: [{ kind: 'link', label: 'Storage', to: '/storage' }],
+        detail: 'Asked how full it is, it never answered. Apps that use it can hang until it is mounted again.',
+        id: `stalled:${disk.path}`,
+        title: `${disk.path} is not answering`,
+        tone: 'danger',
+      });
+    }
+  }
   for (const name of data.containers.unhealthy) {
     const app = appFor(apps, name);
     items.push({
@@ -126,7 +138,7 @@ export function attentionItems(data: Overview, apps: App[] = []): Attention[] {
     }
   }
   for (const disk of data.host.disks) {
-    if (disk.percent >= DISK_WARN_PERCENT) {
+    if (disk.stalled !== true && disk.percent >= DISK_WARN_PERCENT) {
       items.push({
         actions: [{ kind: 'link', label: 'Storage', to: '/storage' }],
         detail: `${formatBytes(disk.free)} free of ${formatBytes(disk.total)}`,

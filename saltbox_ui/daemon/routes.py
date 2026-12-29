@@ -78,13 +78,19 @@ def services(request: Request):
 
 
 # -- meta and overview ---------------------------------------------------------
+# Every open page asks for ``/meta`` every ten seconds; this is three runs of git.
+CHECKOUT_TTL_SECONDS = 60.0
+
+
 @router.get("/meta")
 def meta(request: Request) -> dict[str, Any]:
     svc = services(request)
     return {
         "version": __version__,
         "layout": svc.layout.as_dict(),
-        "saltbox": _git_describe(svc.layout.repo),
+        "saltbox": svc.shared("the Saltbox checkout", CHECKOUT_TTL_SECONDS).get(
+            lambda: _git_describe(svc.layout.repo)
+        ),
         "web": bool(svc.web_dir and (svc.web_dir / "index.html").exists()),
         # A page compares these with what it first saw: the daemon restarted, or the web
         # app it is running is no longer the one being served.
@@ -135,7 +141,7 @@ def overview(request: Request) -> dict[str, Any]:
     svc.updates.ensure_fresh()
     layout = svc.layout
     containers = _containers_or_none()
-    issues = svc.config.validate_all()
+    issues = _config_issues(svc)
     return {
         "host": {
             "disks": disk_usage(),
@@ -166,6 +172,27 @@ def overview(request: Request) -> dict[str, Any]:
         # From the Doctor's last check only: reading the overview never runs the checks.
         "doctor": {"open": svc.doctor.open_count()},
     }
+
+
+CONFIG_ISSUES_TTL_SECONDS = 60.0
+
+
+def _config_issues(svc) -> dict[str, list[Any]]:
+    """What is wrong in the config files, checked again when one of them changes.
+
+    Checking parses every file and runs ``rclone``, which was most of the time Home took to
+    answer, every 15 seconds, for files that rarely change. The time limit is for what the
+    checks look at besides the files (the remotes, a folder that has to exist).
+    """
+    stamps = []
+    for path in [*(svc.config.path(name) for name in CONFIG_FILES), svc.layout.inventory]:
+        try:
+            info = path.stat()
+            stamps.append((info.st_mtime_ns, info.st_size, info.st_ino))
+        except OSError:
+            stamps.append(None)
+    kept = svc.shared("the config files", CONFIG_ISSUES_TTL_SECONDS)
+    return kept.get(svc.config.validate_all, key=tuple(stamps))
 
 
 # -- apps ------------------------------------------------------------------
@@ -378,7 +405,9 @@ def ports(request: Request) -> dict[str, Any]:
 @router.get("/state/containers")
 def containers(request: Request) -> list[dict[str, Any]]:
     try:
-        return list_containers()
+        # Without the labels: any image or compose file can put anything in them, a password
+        # for its own web page included, and no page needs them.
+        return [{k: v for k, v in c.items() if k != "labels"} for c in list_containers()]
     except Exception as error:
         raise HTTPException(503, f"docker unavailable: {error}") from error
 
@@ -539,8 +568,7 @@ def uninstall_app(request: Request, repo: str, role: str, body: UninstallRequest
     except uninstall.UninstallError as error:
         done = f" (already removed: {', '.join(removed + deleted)})" if removed or deleted else ""
         raise HTTPException(502, f"{error}{done}") from error
-    for cache in ("_media", "_seeding"):
-        svc.__dict__.pop(cache, None)
+    svc.forget("the media apps", "qBittorrent")
     svc.updates.refresh()
     kept = [folder for folder in plan["folders"] if folder not in deleted]
     cleaned, not_cleaned = [], []
@@ -738,15 +766,15 @@ RESOURCES_TTL_SECONDS = 5.0
 def resources(request: Request) -> dict[str, Any]:
     """Host load and memory, and CPU and memory per container (refreshed every 5 s)."""
     svc = services(request)
-    cached = svc.__dict__.get("_resources")
-    if cached is not None and time.monotonic() - cached[0] < RESOURCES_TTL_SECONDS:
-        return cached[1]
+    return svc.shared("the resource figures", RESOURCES_TTL_SECONDS).get(_read_resources)
+
+
+def _read_resources() -> dict[str, Any]:
     data: dict[str, Any] = {"host": host_stats(), "containers": [], "error": ""}
     try:
         data["containers"] = container_stats()
     except RuntimeError as error:
         data["error"] = str(error)
-    svc.__dict__["_resources"] = (time.monotonic(), data)
     return data
 
 
@@ -815,13 +843,15 @@ MEDIA_TTL_SECONDS = 15.0
 @router.get("/media")
 def media(request: Request) -> dict[str, Any]:
     """VPN, downloads, Plex sessions and the week ahead, each section on its own."""
+    kept = services(request).shared("the media apps", MEDIA_TTL_SECONDS)
+    return kept.get(lambda: _read_media(request))
+
+
+def _read_media(request: Request) -> dict[str, Any]:
     from ..appsetup.vpnport import docker_cat
     from ..media import media_snapshot
 
     svc = services(request)
-    cached = svc.__dict__.get("_media")
-    if cached is not None and time.monotonic() - cached[0] < MEDIA_TTL_SECONDS:
-        return cached[1]
     setup = _app_setup(request)
     found = setup.discover()
     data = media_snapshot(
@@ -835,7 +865,6 @@ def media(request: Request) -> dict[str, Any]:
     for section in data.values():
         if isinstance(section, dict) and section.get("error"):
             section["error"] = redact(str(section["error"]))
-    svc.__dict__["_media"] = (time.monotonic(), data)
     return data
 
 
@@ -846,28 +875,28 @@ DRIVES_TTL_SECONDS = 300.0
 @router.get("/drives")
 def drives(request: Request) -> dict[str, Any]:
     """Each drive's health as Scrutiny judges it. ``installed`` is false without Scrutiny."""
-    from .. import drives as drive_health
-
     svc = services(request)
-    cached = svc.__dict__.get("_drives")
-    if cached is not None and time.monotonic() - cached[0] < DRIVES_TTL_SECONDS:
-        data = cached[1]
-    else:
-        setup = _app_setup(request)
-        scrutiny = setup.discover().first("scrutiny")
-        data = {"installed": scrutiny is not None, "error": "", "drives": []}
-        if scrutiny is not None:
-            try:
-                data["drives"] = drive_health.health(scrutiny, getattr(setup, "transport", None))
-            except Exception as error:  # Scrutiny stopped or still starting
-                data["error"] = _redactor(svc)(str(error))
-        svc.__dict__["_drives"] = (time.monotonic(), data)
+    data = svc.shared("Scrutiny", DRIVES_TTL_SECONDS).get(lambda: _read_drives(request))
     # What has been dismissed can change between two reads of the same cached answer.
     dismissed = {k for k, v in svc.dismissals.all().items() if v.get("kind") != "fixed"}
     return {
         **data,
         "drives": [{**d, "dismissed": d.get("key") in dismissed} for d in data["drives"]],
     }
+
+
+def _read_drives(request: Request) -> dict[str, Any]:
+    from .. import drives as drive_health
+
+    setup = _app_setup(request)
+    scrutiny = setup.discover().first("scrutiny")
+    data: dict[str, Any] = {"installed": scrutiny is not None, "error": "", "drives": []}
+    if scrutiny is not None:
+        try:
+            data["drives"] = drive_health.health(scrutiny, getattr(setup, "transport", None))
+        except Exception as error:  # Scrutiny stopped or still starting
+            data["error"] = _redactor(services(request))(str(error))
+    return data
 
 
 class Dismissal(BaseModel):
@@ -955,12 +984,8 @@ def _problems_scan(svc) -> dict[str, Any]:
 
 
 def _problems(svc, refresh: bool = False) -> dict[str, Any]:
-    cached = svc.__dict__.get("_problems")
-    if not refresh and cached is not None and time.monotonic() - cached[0] < PROBLEMS_TTL_SECONDS:
-        data = cached[1]
-    else:
-        data = _problems_scan(svc)
-        svc.__dict__["_problems"] = (time.monotonic(), data)
+    kept = svc.shared("the apps' logs", PROBLEMS_TTL_SECONDS)
+    data = kept.get(lambda: _problems_scan(svc), fresh=refresh)
     # Dismissals and explanations can change between two reads of the same cached scan.
     marks = svc.dismissals.all()
     explained = svc.__dict__.get("_explanations") or {}
@@ -1095,12 +1120,8 @@ SELF_TTL_SECONDS = 1800.0
 def _self_status(svc, refresh: bool = False) -> dict[str, Any]:
     from .. import selfupdate
 
-    cached = svc.__dict__.get("_self")
-    if not refresh and cached is not None and time.monotonic() - cached[0] < SELF_TTL_SECONDS:
-        return cached[1]
-    data = (svc.self_status or selfupdate.status)()
-    svc.__dict__["_self"] = (time.monotonic(), data)
-    return data
+    kept = svc.shared("the latest version", SELF_TTL_SECONDS)
+    return kept.get(svc.self_status or selfupdate.status, fresh=refresh)
 
 
 @router.get("/self")
@@ -1171,13 +1192,11 @@ def _claude(svc) -> tuple[str, str | None, Any]:
 def _explain_status(svc, fresh: bool = False) -> dict[str, Any]:
     from .. import explain
 
-    cached = svc.__dict__.get("_explain_status")
-    if not fresh and cached and time.monotonic() - cached[0] < EXPLAIN_STATUS_TTL_SECONDS:
-        return cached[1]
-    user, cli, run = _claude(svc)
-    data = explain.status(user, cli=cli, run=run)
-    svc.__dict__["_explain_status"] = (time.monotonic(), data)
-    return data
+    def read() -> dict[str, Any]:
+        user, cli, run = _claude(svc)
+        return explain.status(user, cli=cli, run=run)
+
+    return svc.shared("Claude Code", EXPLAIN_STATUS_TTL_SECONDS).get(read, fresh=fresh)
 
 
 @router.get("/explain")
@@ -1236,7 +1255,7 @@ def problems_explain(request: Request, body: ExplainRequest) -> dict[str, Any]:
     try:
         answer = explain.explain(prompt, cli=cli, run=run)
     except explain.ExplainError as error:
-        svc.__dict__.pop("_explain_status", None)  # most likely the sign-in: look again
+        svc.forget("Claude Code")  # most likely the sign-in: look again
         raise HTTPException(502, redact(str(error))) from error
     explained[body.key] = {
         **answer,
@@ -1259,12 +1278,14 @@ class SeedingLimits(BaseModel):
 
 
 def _seeding_status(request: Request, *, fresh: bool = False) -> dict[str, Any]:
+    kept = services(request).shared("qBittorrent", SEEDING_TTL_SECONDS)
+    return kept.get(lambda: _read_seeding(request), fresh=fresh)
+
+
+def _read_seeding(request: Request) -> dict[str, Any]:
     from .. import seeding
 
     svc = services(request)
-    cached = svc.__dict__.get("_seeding")
-    if not fresh and cached is not None and time.monotonic() - cached[0] < SEEDING_TTL_SECONDS:
-        return cached[1]
     setup = _app_setup(request)
     found = setup.discover()
     qbit = found.first("qbittorrent")
@@ -1285,7 +1306,6 @@ def _seeding_status(request: Request, *, fresh: bool = False) -> dict[str, Any]:
             )
         except Exception as error:  # qBittorrent stopped, or it refused the login
             data["error"] = _redactor(svc)(str(error))
-    svc.__dict__["_seeding"] = (time.monotonic(), data)
     return data
 
 
@@ -1354,12 +1374,14 @@ RECYCLARR_USAGE_TTL_SECONDS = 60.0
 
 def _recyclarr_usage(request: Request, fresh: bool = False) -> dict[str, Any]:
     """For each Sonarr and Radarr: its profiles, how many items use each, what is missing."""
+    kept = services(request).shared("the quality profiles", RECYCLARR_USAGE_TTL_SECONDS)
+    return kept.get(lambda: _read_recyclarr_usage(request), fresh=fresh)
+
+
+def _read_recyclarr_usage(request: Request) -> dict[str, Any]:
     from .. import recyclarr
 
     svc = services(request)
-    cached = svc.__dict__.get("_recyclarr_usage")
-    if not fresh and cached and time.monotonic() - cached[0] < RECYCLARR_USAGE_TTL_SECONDS:
-        return cached[1]
     setup = _app_setup(request)
     found = setup.discover()
     transport = getattr(setup, "transport", None)
@@ -1381,9 +1403,7 @@ def _recyclarr_usage(request: Request, fresh: bool = False) -> dict[str, Any]:
                 )
             except Exception as error:  # the app is stopped or still starting
                 instances.append({"name": service.name, "app": app, "error": redact(str(error))})
-    data = {"instances": instances}
-    svc.__dict__["_recyclarr_usage"] = (time.monotonic(), data)
-    return data
+    return {"instances": instances}
 
 
 @router.get("/recyclarr/usage")
@@ -1501,7 +1521,7 @@ def recyclarr_save(request: Request, body: RecyclarrSelection) -> dict[str, Any]
     except recyclarr.RecyclarrError as error:
         raise HTTPException(400, str(error)) from error
     svc.__dict__.pop("_redactor", None)  # the new secrets.yml holds keys to hide
-    svc.__dict__.pop("_recyclarr_usage", None)  # which profiles count as synced has changed
+    svc.forget("the quality profiles")  # which profiles count as synced has changed
     return {**result, "status": _recyclarr_status(request)}
 
 
@@ -1789,9 +1809,13 @@ class JobAnswer(BaseModel):
     answer: bool
 
 
+MAX_JOBS = 200
+
+
 @router.get("/jobs")
 def jobs(request: Request, limit: int = 50) -> dict[str, Any]:
     svc = services(request)
+    limit = max(1, min(limit, MAX_JOBS))
     return {**_jobs_status(svc), "jobs": [_job_view(svc, j) for j in svc.runner.jobs(limit=limit)]}
 
 

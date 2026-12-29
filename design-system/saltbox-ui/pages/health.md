@@ -15,3 +15,7 @@
 - Resources move below the problems, as one summary line with the table behind it (rules 1, 2).
 - A restart banner carries its restart button; an empty services card is hidden (rules 11, 13).
 - Long values (addresses, paths) wrap at separators in their box (rule 24).
+
+## Added for 1.0
+- The menu count is failing drives, open log problems, Doctor findings and a pending
+  restart: what this page lists.

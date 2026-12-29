@@ -425,7 +425,7 @@ export function HomePage(): React.ReactNode {
     return () => clearInterval(timer);
   }, []);
   if (overview.isPending) return <Loading what="your server" />;
-  if (overview.isError) return <ErrorMessage error={overview.error} prefix="Home" />;
+  if (overview.isLoadingError) return <ErrorMessage error={overview.error} prefix="Home" />;
   const data = overview.data;
   const installed = (apps.data ?? []).filter((app) => app.installed);
   // Problems only: updates (the "info" items) are one row of their own below.

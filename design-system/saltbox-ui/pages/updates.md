@@ -14,3 +14,10 @@
 - Plain status first ("Saltbox: 3 new changes"); hashes behind "Details" (rule 2).
 - Every app row shows its version change or "New image"; the row opens what's new (rule 18).
 - Button names by outcome: "Update Saltbox", not "Run sb update" (rule 18).
+
+## Added for 1.0
+- One filled button: the first section with something to update. Searches: "primary action
+  emphasis hierarchy" → Breadcrumbs, Heading Hierarchy; "content priority order page" →
+  Consistent Help, Image Optimization: both off-topic, so from `quick-reference.md`
+  (`primary-action`). The same rule made row updates and Install outline on Apps, and
+  Update outline on an app's page beside Open.

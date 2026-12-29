@@ -137,7 +137,7 @@ function JobView({ id }: { id: string }): React.ReactNode {
   const totals = useMemo(() => recap(stream.text), [stream.text]);
 
   if (job.isPending) return <Loading what="job" />;
-  if (job.isError) return <ErrorMessage error={job.error} prefix="Job" />;
+  if (job.isLoadingError) return <ErrorMessage error={job.error} prefix="Job" />;
   const record = stream.done ?? job.data;
   const active = record.status === 'running' || record.status === 'pending';
   const health = jobHealth(record);

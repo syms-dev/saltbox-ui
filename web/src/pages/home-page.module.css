@@ -295,7 +295,8 @@
 
 @media (max-width: 63.99rem) {
   .strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* Two side by side, or one below the other when large text needs the room. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9.5rem, 40%)), 1fr));
   }
 }
 

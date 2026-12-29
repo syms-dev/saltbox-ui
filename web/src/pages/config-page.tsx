@@ -132,7 +132,7 @@ function FileEditor({ name }: { name: string }): React.ReactNode {
   const file = useConfigFile(name, revealed);
   const save = useSaveConfig();
   if (file.isPending) return <Loading what={name} />;
-  if (file.isError) return <ErrorMessage error={file.error} prefix={name} />;
+  if (file.isLoadingError) return <ErrorMessage error={file.error} prefix={name} />;
   return (
     <Editor
       initial={file.data.text}
@@ -159,7 +159,7 @@ function InventoryEditor(): React.ReactNode {
   const inventory = useInventory(revealed);
   const save = useSaveInventory();
   if (inventory.isPending) return <Loading what="inventory" />;
-  if (inventory.isError) return <ErrorMessage error={inventory.error} prefix="Inventory" />;
+  if (inventory.isLoadingError) return <ErrorMessage error={inventory.error} prefix="Inventory" />;
   return (
     <Editor
       initial={inventory.data.text}

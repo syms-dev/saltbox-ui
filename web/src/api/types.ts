@@ -57,6 +57,8 @@ export type JobRequest = {
 };
 
 export type Disk = {
+  /** It did not answer: the figures are the last ones known, or zeros. */
+  stalled?: boolean;
   free: number;
   path: string;
   paths?: string[];

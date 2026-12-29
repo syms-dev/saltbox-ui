@@ -130,6 +130,7 @@ class AutomationService:
         self._baseline = True
         self._down: set[str] = set()
         self._full: set[str] = set()
+        self._stalled: set[str] = set()
         self._updates_seen: set[str] = set()
         self._vpn_problems: set[str] = set()
         self._maintenance_job: str | None = None
@@ -143,8 +144,10 @@ class AutomationService:
             saved = json.loads(self.settings_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
         merged = json.loads(json.dumps(DEFAULTS))
-        for section, values in (saved or {}).items():
+        for section, values in saved.items():
             if section in merged and isinstance(values, dict):
                 for key, value in values.items():
                     if key == "events" and isinstance(value, dict):
@@ -328,6 +331,17 @@ class AutomationService:
             return
         for disk in disks:
             path, percent = disk["path"], float(disk["percent"])
+            if disk.get("stalled"):
+                if path not in self._stalled:
+                    self._stalled.add(path)
+                    self.alert(
+                        "disk",
+                        f"{path} is not answering",
+                        f"{path} on your Saltbox server stopped answering. "
+                        "Apps that use it can hang.",
+                    )
+                continue  # its figures are old: they say nothing new about how full it is
+            self._stalled.discard(path)
             if percent >= DISK_ALERT_PERCENT and path not in self._full:
                 self._full.add(path)
                 self.alert(

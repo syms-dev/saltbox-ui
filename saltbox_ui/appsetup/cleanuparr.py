@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,28 @@ STUCK_RULE = {
 # The address Cleanuparr's docs suggest for telling an outage from a stuck torrent.
 ONLINE_CHECK = "https://github.com"
 DB_LIMIT = 32 * 1024 * 1024
+DB_SECONDS = 2.0
+
+
+def _read_user(path: Path) -> tuple[Any, ...] | None:
+    """The key's row from a database whose content, structure included, is the app's to
+    choose: only from a plain table (a view can be a query that never ends), and with
+    limits on how long it may take and how large a value may be."""
+    database = sqlite3.connect(path)
+    try:
+        database.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
+        deadline = time.monotonic() + DB_SECONDS
+        database.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
+        database.execute("PRAGMA trusted_schema = OFF")
+        plain = database.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users' COLLATE NOCASE"
+            " AND sql LIKE 'CREATE TABLE%'"
+        ).fetchone()
+        if plain is None:
+            return None
+        return database.execute("SELECT api_key FROM users WHERE setup_completed = 1").fetchone()
+    finally:
+        database.close()
 
 
 def read_api_key(folder: Path, base: Path) -> str:
@@ -64,13 +87,7 @@ def read_api_key(folder: Path, base: Path) -> str:
                     recent = b""
                 if recent:
                     copy.with_name("users.db-wal").write_bytes(recent)
-                database = sqlite3.connect(copy)
-                try:
-                    row = database.execute(
-                        "SELECT api_key FROM users WHERE setup_completed = 1"
-                    ).fetchone()
-                finally:
-                    database.close()
+                row = _read_user(copy)
         except sqlite3.Error:
             continue
         except OSError:

@@ -14,6 +14,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import proc
 from ..layout import Layout
 from .cleanuparr import cleanuparr_tasks
 from .discover import Discovery, Resolver, Service, discover, resolve_hosts
@@ -80,17 +81,19 @@ def owned_dir_maker(user: str) -> Callable[[Path], None]:
     return make
 
 
+MAX_LOG_BYTES = 1024 * 1024
+
+
 def docker_logs(name: str) -> str:
     """The recent log of a container, or an empty string when Docker is not available."""
     if shutil.which("docker") is None:
         return ""
     try:
-        result = subprocess.run(
+        result = proc.run(
             ["docker", "logs", "--tail", "300", "--", name],
-            capture_output=True,
-            text=True,
-            check=False,
             timeout=20,
+            limit=MAX_LOG_BYTES,
+            tail=True,
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""

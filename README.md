@@ -176,14 +176,17 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 0.5.12. Treat it as a beta.
+Version 1.0.0. It does what I set out to make, and I use it on my own server. That is
+still the only real server it has run on, so on yours, expect to be the first to try
+some of it. It comes as it is: I fix what I can, and nothing more is planned beyond
+the open issues, which anyone is welcome to pick up.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 556 tests; pass on Python 3.12 and 3.14 |
-| Web unit tests (Vitest) | 139 tests pass |
+| Python tests (pytest) | 593 tests; pass on Python 3.12 and 3.14 |
+| Web unit tests (Vitest) | 145 tests pass |
 | End-to-end tests (Playwright, Chromium) | 86 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
-| Package | CI builds the wheel, installs it in a clean environment and loads the web app from it |
+| Package | CI builds the wheel, installs it in a clean environment and loads the web app from it; it also updates the last release to it and checks that a broken update is undone |
 | Real servers | **One**: Ubuntu 26.04, Python 3.14, local drives pooled with mergerfs, Plex, qBittorrent behind Gluetun (ProtonVPN) |
 
 The end-to-end tests run the real daemon and web app against a throwaway box
@@ -224,8 +227,8 @@ don't look like mine. These have not run on a real server yet:
 - the fix that creates Autoscan's anchor file;
 - explanations by Claude (the command line and its flags come from Claude
   Code's documentation, and it's tested against a stand-in, not the real CLI);
-- the Saltbox UI update button (tested against a local git repository and a
-  stand-in for npm; it hasn't updated a real install);
+- undoing an update that doesn't start (tested by breaking a real install on purpose,
+  not on a server);
 - moving shows and films onto a synced quality profile (the editor calls come
   from Sonarr's and Radarr's source; tested against stand-ins);
 - drive health from Scrutiny (written from Scrutiny's source and tested against
@@ -261,7 +264,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=0.5.12
+V=1.0.0
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```
@@ -292,7 +295,8 @@ That writes a Traefik route (`/opt/traefik/saltbox-ui.yml`) and a systemd unit
 To update, use the button on the Updates page (or the arrow beside the version
 at the foot of the menu) when it says a newer Saltbox UI is out. It installs the newest release wheel (or does a `git pull` and rebuild
 when running from a source checkout) and restarts the daemon, and the page
-reloads itself on the new version. By hand, install the newer wheel with
+reloads itself on the new version. The new version first has to show that it starts; if it
+can't, the one before is put back and the daemon keeps running. By hand, install the newer wheel with
 `pipx install --force` and run `sudo systemctl restart saltbox-ui`. Saltbox
 itself still updates with `sb update`, from the terminal or the Updates page.
 

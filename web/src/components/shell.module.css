@@ -291,8 +291,13 @@
     z-index: 20;
   }
 
+  /* With large text the server's name gives way, never the button. */
+  .topbar .brand {
+    min-width: 0;
+  }
+
   .topbar .searchButton {
-    max-width: 12rem;
+    flex: none;
     width: auto;
   }
 

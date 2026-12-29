@@ -296,7 +296,7 @@ function HistoryCard({ data }: { data: AutomationStatus }): React.ReactNode {
 export function AutomationPage(): React.ReactNode {
   const automation = useAutomation();
   if (automation.isPending) return <Loading what="automation" />;
-  if (automation.isError) return <ErrorMessage error={automation.error} prefix="Automation" />;
+  if (automation.isLoadingError) return <ErrorMessage error={automation.error} prefix="Automation" />;
   const data = automation.data;
   const key = JSON.stringify(data.settings);
   return (

@@ -12,10 +12,11 @@ import json
 import re
 import shutil
 import subprocess
-import threading
-import time
 from collections.abc import Callable
 from typing import Any
+
+from .. import proc
+from ..shared import Shared
 
 MANAGED_LABEL = "com.github.saltbox.saltbox_managed"
 HOST_RE = re.compile(r"Host\(`([^`]+)`\)")
@@ -28,7 +29,7 @@ Runner = Callable[[list[str]], tuple[int, str]]
 
 def _run(args: list[str]) -> tuple[int, str]:
     try:
-        result = subprocess.run(args, capture_output=True, text=True, check=False, timeout=30)
+        result = proc.run(args, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
         return 127, str(error)
     return result.returncode, result.stdout if result.returncode == 0 else result.stderr
@@ -125,27 +126,21 @@ def list_containers_cli(runner: Runner | None = None) -> list[dict[str, Any]]:
 # once, and each listing is a docker call; one answer serves them all. Anything that
 # changes containers (a job finishing, start/stop) drops it with ``invalidate_containers``.
 CACHE_SECONDS = 3.0
-_cache_lock = threading.Lock()
-_cached: tuple[float, list[dict[str, Any]]] | None = None
+_shared = Shared(CACHE_SECONDS, wait=15.0, what="Docker")
 
 
 def invalidate_containers() -> None:
-    global _cached
-    with _cache_lock:
-        _cached = None
+    _shared.drop()
 
 
 def list_containers(*, all_containers: bool = True) -> list[dict[str, Any]]:
-    """Every container with its labels, state and health; callers get their own copy."""
-    global _cached
+    """Every container with its labels, state and health; callers get their own copy.
+
+    Raises ``RuntimeError`` when Docker cannot be asked, or has not answered in a while.
+    """
     if not all_containers:
         return _list_containers(all_containers=False)
-    with _cache_lock:  # concurrent callers wait for one docker call rather than each making one
-        if _cached is not None and time.monotonic() - _cached[0] < CACHE_SECONDS:
-            return copy.deepcopy(_cached[1])
-        result = _list_containers(all_containers=True)
-        _cached = (time.monotonic(), result)
-        return copy.deepcopy(result)
+    return copy.deepcopy(_shared.get(lambda: _list_containers(all_containers=True)))
 
 
 def _list_containers(*, all_containers: bool) -> list[dict[str, Any]]:
@@ -173,6 +168,7 @@ def _list_containers(*, all_containers: bool) -> list[dict[str, Any]]:
 # -- actions -------------------------------------------------------------------
 CONTAINER_ACTIONS = ("start", "stop", "restart")
 MAX_LOG_LINES = 2000
+MAX_LOG_BYTES = 4 * 1024 * 1024
 
 
 def container_action(name: str, action: str, runner: Runner | None = None) -> None:
@@ -201,7 +197,7 @@ def container_logs(name: str, tail: int = 300, runner: Runner | None = None) -> 
 def _run_long(args: list[str]) -> tuple[int, str]:
     """Like ``_run`` with the time a container needs to stop (docker's 10 s plus slack)."""
     try:
-        result = subprocess.run(args, capture_output=True, text=True, check=False, timeout=90)
+        result = proc.run(args, timeout=90)
     except (OSError, subprocess.TimeoutExpired) as error:
         return 127, str(error)
     return result.returncode, result.stdout if result.returncode == 0 else result.stderr
@@ -210,15 +206,8 @@ def _run_long(args: list[str]) -> tuple[int, str]:
 def _run_merged(args: list[str]) -> tuple[int, str]:
     """Run with stderr folded into stdout: containers log to both."""
     try:
-        result = subprocess.run(
-            args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            check=False,
-            timeout=30,
-        )
+        # What a container logs is up to it: only the latest is kept, however long its lines.
+        result = proc.run(args, timeout=30, limit=MAX_LOG_BYTES, merge=True, tail=True)
     except (OSError, subprocess.TimeoutExpired) as error:
         return 127, str(error)
     return result.returncode, result.stdout

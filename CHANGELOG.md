@@ -3,6 +3,45 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [1.0.0] — 2026-12-29
+
+A check of the whole app for security and speed, with what it found fixed, and updates
+that undo themselves. It is 1.0 because it is finished for what it set out to do, not
+because many servers have run it: see Status in the README.
+
+### Security
+
+- **A container could tie up the daemon.** A hostile Cleanuparr database could keep it
+  busy without end, and a hostile Bazarr or Autoscan config took 17.8 seconds and 681 MB
+  to read. Both are now refused straight away.
+- What Docker, git, systemctl and an app's log print is read up to a limit, and a command
+  that hangs is given up on instead of waited for.
+- Container labels are no longer in the API's answers.
+- The packages the web app is built with are updated (`npm audit` listed 6; none of them
+  is part of the app itself).
+
+### Fixed
+
+- **"Loading your server…" that never ends.** A drive that stops answering (a pulled USB
+  disk, a network share that is gone) hung every page. Each drive is now asked on its own
+  with a time limit; the pages load, and Home, Storage and one alert say which drive it is.
+- Loading says when it takes longer than usual, and is given up after 90 seconds.
+- A refresh that fails keeps the page on the screen instead of replacing it with an error.
+- The Health count in the menu is what Health lists; apps that are down count on Apps.
+- Storage's percentage now agrees with the free space beside it.
+- With large text, Search is no longer cut off and Home's tiles no longer overflow.
+- Each page has one filled button, so it is clear which one matters most.
+
+### Changed
+
+- **An update that doesn't start is undone.** The new version has to show that it loads
+  and serves before the daemon restarts on it; if it can't, the version before is put
+  back. This works for updates made from 1.0.0 onwards.
+- The page is compressed (526 KB of code is sent as 162 KB) and kept by the browser.
+- Several browsers asking at once share one answer instead of each starting the work.
+- CI installs the last release, updates it to the new version, checks that settings
+  survive, and checks that a broken update is undone.
+
 ## [0.5.12] — 2026-12-24
 
 ### Added

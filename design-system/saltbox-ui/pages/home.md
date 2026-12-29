@@ -64,5 +64,13 @@ Monitoring style (freshness, critical alerts first). Also applied from earlier s
 (design-rules.md): "Essential Text Truncation" (Critical), "Contextual Live Badge
 Updates" (High).
 
-Left for other pages: the Health badge in the menu counts differently from Home's
-problem count (#32, #36); at 200 % text the top bar's Search button is cut off (#32).
+## Added for 1.0
+- A drive that stopped answering comes first: apps that look broken are often waiting for it.
+- After 8 seconds "Loading" says it is taking longer than usual, and a request is given up
+  after 90 (search: "loading taking long feedback" → **Loading Indicators**, High).
+- A refresh that fails keeps the page as it was. Search: "error keeps stale content" →
+  Error Messages, Error Placement: off-topic; from `quick-reference.md` instead.
+- At 200 % text, Search stays whole and the tiles go one below the other (search: "text
+  resize 200% clipped" → **Text Reflow and Spacing**, Critical).
+- The menu's Health count is now what Health lists; apps that are down count on Apps
+  (search: "live badge count screen reader" → **Contextual Live Badge Updates**, High).
