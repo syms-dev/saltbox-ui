@@ -85,3 +85,21 @@
   display: inline-flex;
   gap: var(--space-1);
 }
+
+.pair {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.pair dd {
+  display: grid;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copied {
+  accent-color: var(--color-accent);
+  width: 100%;
+}

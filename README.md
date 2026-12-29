@@ -180,8 +180,19 @@ keep running. A drive that is mounted, named in `/etc/fstab`, or part of a RAID,
 set can't be chosen, and one with anything on it is erased only after you type the end of its
 serial number. If a step after formatting fails, `/etc/fstab` is put back as it was. An SSD
 can be kept out of the pool instead and take Plex's transcodes and SABnzbd's unfinished
-downloads. It does not create a pool on a server that has none, replace a drive or move
-`/opt`.
+downloads.
+
+"Replace a drive" swaps an old or failing drive for a new one, both connected at once. It
+copies everything across while your apps run (hours, for a full drive; it carries on after a
+restart), then tells you it is ready. Changing over stops the apps that use your files,
+copies what changed since, compares the two drives by file name, size and date, points the
+drive's line in `/etc/fstab` at the new one and starts the apps again. The old drive is only
+ever read and never erased. If a file can't be read from it, nothing changes over until you
+have seen the list and agreed. If a step fails, or the server loses power part way, whichever
+drive `/etc/fstab` names is put back in place. It needs an ext4 or xfs drive with one
+partition and its own line in `/etc/fstab`.
+
+It does not create a pool on a server that has none, or move `/opt`.
 
 Config is the YAML files `sb` reads, with the same validation as
 `sb validate-config`.
@@ -198,17 +209,18 @@ to, and after a boot shows the containers coming back.
 
 ## Status: what has and hasn't been checked
 
-Version 1.2.0. It does what I set out to make, and I use it on my own server. That is
+Version 1.3.0. It does what I set out to make, and I use it on my own server. That is
 still the only real server it has run on, so on yours, expect to be the first to try
 some of it. It comes as it is: I fix what I can, and nothing more is planned beyond
 the open issues, which anyone is welcome to pick up.
 
 | Check | Result |
 | --- | --- |
-| Python tests (pytest) | 636 tests; pass on Python 3.12 and 3.14 |
+| Python tests (pytest) | 653 tests; pass on Python 3.12 and 3.14 |
 | Adding a drive | `scripts/disk_test.py` formats, mounts and pools throwaway disk images with real ext4 and mergerfs; not yet tried on a physical drive |
-| Web unit tests (Vitest) | 158 tests pass |
-| End-to-end tests (Playwright, Chromium) | 92 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
+| Replacing a drive | `scripts/swap_test.py` does it on the same kind of disk images: interrupted copies, a drive in use, files that can't be copied, and being killed part way through the change; not yet tried on a physical drive |
+| Web unit tests (Vitest) | 163 tests pass |
+| End-to-end tests (Playwright, Chromium) | 95 tests pass: every flow on desktop, every page at phone and tablet width, failing on any console error |
 | Package | CI builds the wheel, installs it in a clean environment and loads the web app from it; it also updates the last release to it and checks that a broken update is undone |
 | Real servers | **One**: Ubuntu 26.04, Python 3.14, local drives pooled with mergerfs, Plex, qBittorrent behind Gluetun (ProtonVPN) |
 
@@ -287,7 +299,7 @@ Install the wheel from this repository's Releases page with pipx:
 
 ```
 sudo apt install -y pipx
-V=1.2.0
+V=1.3.0
 sudo PIPX_HOME=/usr/local/pipx PIPX_BIN_DIR=/usr/local/bin pipx install \
   "https://github.com/syms-dev/saltbox-ui/releases/download/v$V/saltbox_ui-$V-py3-none-any.whl"
 ```

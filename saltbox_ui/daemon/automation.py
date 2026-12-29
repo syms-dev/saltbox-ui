@@ -45,7 +45,7 @@ APPRISE_CANDIDATES = ("/srv/ansible/venv/bin/apprise", "/usr/local/bin/apprise")
 EVENTS = {
     "unhealthy": "An app turns unhealthy or stops",
     "job_failed": "A job fails",
-    "disk": "A disk is over 90% full",
+    "disk": "A disk is over 90% full, or a drive being replaced needs you",
     "updates": "New app or Saltbox updates are available",
     "vpn": "The VPN goes down or qBittorrent leaves it",
     "maintenance": "Nightly maintenance finishes",
@@ -244,8 +244,18 @@ class AutomationService:
     # -- monitor ----------------------------------------------------------------------------
     def tick(self) -> None:
         """One look at the server: alert on what changed since the last look."""
+        swap = getattr(self.svc, "swap", None)
+        if swap is not None:
+            from .drives import tick as swap_tick
+
+            try:
+                swap_tick(self.svc)  # carries a drive's replacement on, or puts it right
+            except Exception:
+                log.exception("replacing a drive")
         containers = self._containers()
-        if containers is not None:
+        # Apps stopped on purpose, for the minutes it takes to change a drive over.
+        changing = swap is not None and (swap.state() or {}).get("phase") == "finishing"
+        if containers is not None and not changing:
             self._check_containers(containers)
             self._check_vpn(containers)
         self._check_disks()

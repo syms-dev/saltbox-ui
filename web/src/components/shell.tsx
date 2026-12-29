@@ -243,6 +243,7 @@ export function jobTitle(job: Pick<Job, 'command_line'> & { kind?: string }): st
   // The app updating itself runs an internal command; say what it is instead.
   if (job.kind === 'selfupdate') return 'Update Saltbox UI';
   if (job.kind === 'disk') return 'Add a drive';
+  if (job.kind === 'diskswap') return 'Change a drive over';
   return job.command_line.replace(/^\S*\/(?=sb\b)/, '');
 }
 

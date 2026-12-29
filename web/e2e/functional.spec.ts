@@ -150,6 +150,30 @@ test.describe('home', () => {
     await expect(page.getByRole('region', { name: 'Drive health' }).getByRole('alert')).toBeVisible();
   });
 
+  test('replaces a drive: copy, change over, then the old one can come out', async ({ page }) => {
+    await page.goto('/storage');
+    await page.getByRole('link', { name: 'Replace a drive' }).click();
+    await page.getByRole('radio', { name: /Example Red 8TB/ }).check();
+    await expect(page.getByRole('radio', { name: /Example Blue 4TB/ })).toBeChecked(); // the only unused one
+    await page.getByRole('button', { name: 'Start copying' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Replace /mnt/disk1?' });
+    await expect(dialog).toContainText('Example Blue 4TB');
+    await expect(dialog.getByRole('button', { name: 'Erase and copy' })).toBeDisabled();
+    await dialog.getByRole('textbox').fill('DD77');
+    await dialog.getByRole('button', { name: 'Erase and copy' }).click();
+    await expect(page.getByText('1.7 TB of 3.1 TB copied')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Change over' }).click({ timeout: 20_000 });
+    await page.getByRole('dialog').getByRole('button', { name: 'Change over' }).click();
+    await expect(page).toHaveURL(/\/activity\//);
+    await expect(page.getByText('They match').last()).toBeVisible({ timeout: 20_000 });
+    await page.goto('/storage');
+    await expect(page.getByText('/mnt/disk1 is on its new drive. The old one can come out.')).toBeVisible();
+    await page.getByRole('link', { name: 'See how it is going' }).click();
+    await page.getByRole('button', { name: 'The old drive is out' }).click();
+    await expect(page.getByRole('button', { name: 'Start copying' })).toBeVisible();
+  });
+
   test('the Doctor reports what it finds on Home and Health, and fixes it after asking', async ({ page }) => {
     const plex = 'Plex advertises 192.168.1.50, but this server is now 192.168.1.34';
     await page.goto('/');

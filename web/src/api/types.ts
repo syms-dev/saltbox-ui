@@ -566,9 +566,33 @@ export type Drives = {
   fast: FastDrive[];
   /** Where the mergerfs pool is, or null without one. */
   pool: string | null;
+  /** Drives that can be replaced, and how much is on each. */
+  replaceable: { mount: string; path: string; used: number }[];
   /** Where a drive added now would be mounted. */
   targets: Record<DriveUse, string | null>;
 };
+
+/** A drive being replaced: which, by what, and how far it is. */
+export type DriveSwap = {
+  /** Something is working on it now. */
+  active: boolean;
+  copied: number;
+  error?: string;
+  /** Files that could not be copied (the first 500), and how many there are. */
+  missing?: string[];
+  missing_count?: number;
+  mount: string;
+  new: SwapDrive;
+  /** Apps that would not start again afterwards. */
+  not_started?: string[];
+  old: SwapDrive;
+  phase: 'copied' | 'copying' | 'done' | 'finishing';
+  speed?: number;
+  total: number;
+  unreadable?: string;
+};
+
+export type SwapDrive = Pick<PhysicalDisk, 'code' | 'kind' | 'model' | 'path' | 'serial' | 'size' | 'usb'>;
 
 /** The anime library: a second Sonarr (`sonarranime`) and whether it is connected. */
 export type Anime = {

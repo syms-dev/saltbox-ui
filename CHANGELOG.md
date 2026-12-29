@@ -3,6 +3,21 @@
 Notable changes to Saltbox UI. Versions match the GitHub releases; dates are UTC.
 This file is kept by hand so the history reads the way the work actually went.
 
+## [1.3.0] — 2026-12-29
+
+### Added
+
+- **Replace a drive** (Storage). Copies an old or failing drive to a new one while your apps
+  run, then changes them over in one step: the apps that use your files stop, what changed
+  since is copied, the two drives are compared, and everything starts again. The old drive is
+  never erased. The copy carries on after a restart, and a change-over that fails or is cut
+  off is put right by itself. With alerts on, you are told when it needs you. (#18)
+
+### Fixed
+
+- `sbx web disable --purge` refuses while a drive being replaced is mounted in its folder,
+  instead of deleting what was copied to it.
+
 ## [1.2.0] — 2026-12-29
 
 ### Added

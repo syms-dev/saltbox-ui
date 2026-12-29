@@ -282,6 +282,12 @@ def disable_web(
     from ..state.system import SERVE_PORT
     from ..state.system import run as run_command
 
+    drive = layout.state_dir / "new-drive"
+    if purge and drive.is_mount():
+        raise ValueError(
+            f"a drive is mounted at {drive} (one is being replaced), and purging would delete "
+            f"the files on it. Stop replacing it on Storage, or run: umount {drive}"
+        )
     ctl = run or systemctl
     removed: list[str] = []
     steps: dict[str, str] = {}

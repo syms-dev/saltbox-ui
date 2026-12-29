@@ -42,6 +42,8 @@ export const API_ROUTES = {
   DISKS: '/disks',
   DISKS_ADD: '/disks/add',
   DISKS_FAST: '/disks/fast',
+  DISKS_SWAP: '/disks/swap',
+  DISKS_SWAP_STEP: '/disks/swap/step',
   FOURK: '/fourk',
   FOURK_CONNECT: '/fourk/connect',
   FOURK_FILMS: '/fourk/films',

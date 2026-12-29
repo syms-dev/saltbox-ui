@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { useAddDrive, useJobs, usePhysicalDisks } from '../api/queries';
-import type { Drives, DriveUse, PhysicalDisk } from '../api/types';
+import type { Drives, DriveUse, PhysicalDisk, SwapDrive } from '../api/types';
 import { useConfirm, useToast } from '../components/feedback';
 import { ErrorMessage, Loading } from '../components/query-state';
 import styles from './add-drive-page.module.css';
@@ -15,7 +15,7 @@ export function driveSize(bytes: number): string {
 }
 
 /** "Hard drive, 4 TB, serial ending 1A2B, /dev/sdd" */
-export function driveLine(disk: PhysicalDisk): string {
+export function driveLine(disk: SwapDrive): string {
   const kind = disk.kind === 'HDD' ? 'Hard drive' : disk.kind;
   return [
     `${disk.usb ? 'USB ' : ''}${disk.usb && disk.kind === 'HDD' ? 'hard drive' : kind}`,

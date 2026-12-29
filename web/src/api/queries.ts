@@ -38,6 +38,7 @@ import type {
   Anime,
   AnimeShows,
   Drives,
+  DriveSwap,
   DriveUse,
   FourK,
   FourKFilms,
@@ -525,6 +526,45 @@ export function useAddDrive(): UseMutationResult<Job, Error, AddDrive> {
   return useMutation({
     mutationFn: (body) => apiPost<Job>(API_ROUTES.DISKS_ADD, body),
     onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['disks'] });
+      void client.invalidateQueries({ queryKey: [QUERY_KEYS.JOBS] });
+    },
+  });
+}
+
+type SwapAnswer = { job?: Job | null; swap: DriveSwap | null };
+
+/** The drive being replaced, if any; read often while something is working on it. */
+export function useDriveSwap(): UseQueryResult<SwapAnswer> {
+  return useQuery<SwapAnswer>({
+    queryFn: ({ signal }) => apiFetch<SwapAnswer>(API_ROUTES.DISKS_SWAP, { signal }),
+    queryKey: ['disk-swap'],
+    // Also while it stands still: an interrupted copy or change-over carries on by itself.
+    refetchInterval: (query) =>
+      ['copying', 'finishing'].includes(query.state.data?.swap?.phase ?? '') ? 5_000 : false,
+  });
+}
+
+export type SwapBegin = { erase: string; fingerprint: string; mount: string; path: string };
+
+/** Start copying a drive to the new one that replaces it. */
+export function useBeginSwap(): UseMutationResult<SwapAnswer, Error, SwapBegin> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => apiPost<SwapAnswer>(API_ROUTES.DISKS_SWAP, body),
+    onSettled: () => void client.invalidateQueries({ queryKey: ['disk-swap'] }),
+  });
+}
+
+export type SwapStep = { accept_missing?: boolean; step: 'again' | 'cancel' | 'clear' | 'finish' };
+
+/** Carry the copy on, change the drives over (a job), give up, or put the record away. */
+export function useSwapStep(): UseMutationResult<SwapAnswer, Error, SwapStep> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => apiPost<SwapAnswer>(API_ROUTES.DISKS_SWAP_STEP, body),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['disk-swap'] });
       void client.invalidateQueries({ queryKey: ['disks'] });
       void client.invalidateQueries({ queryKey: [QUERY_KEYS.JOBS] });
     },

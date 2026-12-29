@@ -31,6 +31,9 @@ from ..anime import Anime
 from ..appsetup.tasks import ANIME_LIBRARY, MEDIA_ROOT, ROOT_FOLDERS
 from ..catalog import Catalog
 from ..config import ConfigService, Inventory
+from ..disks import Preparation
+from ..diskswap import Swap
+from ..doctor.probe import _default_run
 from ..fourk import INSTANCE as FOURK_INSTANCE
 from ..fourk import FourK
 from ..layout import Layout
@@ -112,10 +115,14 @@ class Services:
     disk_run: Callable[[list[str]], tuple[int, str]] | None = None
     fstab: Path = Path("/etc/fstab")
     disk_command: list[str] | None = None
+    # Replacing a drive: the commands that copy and change over (tests replace both).
+    swap_spawn: Callable[[list[str]], None] | None = None
+    swap_command: list[str] | None = None
     updates: UpdateService = field(init=False)
     automation: AutomationService = field(init=False)
     dismissals: Dismissals = field(init=False)
     doctor: DoctorService = field(init=False)
+    swap: Swap = field(init=False)
     fourk: FourK = field(init=False)
     anime: Anime = field(init=False)
     # Answers several requests share, by name (see ``shared``).
@@ -147,6 +154,11 @@ class Services:
         self.jobs.on_finish.append(lambda job: self.automation.on_job_finished(job))
         self.dismissals = Dismissals(self.layout.state_dir / "dismissed.json")
         self.doctor = DoctorService(self, probe=self.doctor_probe)
+        self.swap = Swap(
+            self.layout.state_dir,
+            Preparation(self.disk_run or _default_run, etc=self.fstab.parent, say=log.info),
+            say=log.info,
+        )
         self.fourk = FourK(
             self.layout.state_dir / "fourk.json",
             self._fourk_clients,

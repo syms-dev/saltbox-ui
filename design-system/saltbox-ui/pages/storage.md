@@ -31,3 +31,18 @@ the serial number and the radio cards are our own choice.
 - Drives in use are listed with the reason, never as disabled choices.
 - One unused drive is chosen already; with several, none is.
 - Fast drives show only when there is one; a job already there says "Here", with a tick.
+
+## Replace a drive (1.3)
+Searches (`--domain ux`): "progress bar determinate" → Progress Indicators (Medium);
+"destructive action confirmation" → Confirmation Dialogs (High); "resume interrupted process
+status" → Submit Feedback (High). "long running background task" and "before after comparison
+choice" matched nothing relevant, so the notes on leaving the page and the two numbered
+choices are our own.
+
+- A page of its own (`/storage/replace`): two numbered choices, one button. A drive Scrutiny
+  says is failing is chosen already.
+- While it runs, the same step tracker as 4K and Anime, a bar with bytes and time left, and
+  a line saying the page can be closed. One main button at a time: only what is due next.
+- Two dialogs, because two things are lost at different times: what is on the new drive, then
+  whatever is playing.
+- Storage shows one line about it until the old drive is out.

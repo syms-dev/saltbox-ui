@@ -34,15 +34,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from saltbox_ui import __version__
+from saltbox_ui import __version__, diskswap
 from saltbox_ui.appsetup import AppSetup
 from saltbox_ui.appsetup.http import Response
 from saltbox_ui.daemon import Services, create_app
 from saltbox_ui.daemon.updates import UpdateService
+from saltbox_ui.disks import DiskError
 from saltbox_ui.layout import Layout
 from saltbox_ui.releasenotes import ReleaseNotes
 from saltbox_ui.state.updates import Registry, check_updates
@@ -643,6 +645,10 @@ def e2e_drives(args: list[str]) -> tuple[int, str]:
         base |= {"serial": f"E2E-{name}77", "rota": True, "tran": "sata", "ro": False, **more}
         return {**base, "mountpoints": [None], "children": [node]}
 
+    if args[0] == "findmnt":
+        return 0, "/dev/sdb1\n"
+    if args[0] == "blkid" and "UUID" in args:
+        return 0, "e2e-uuid\n"
     if args[0] != "lsblk":
         return (0, "") if args[0] == "wipefs" else (2, "")
     ssd = {"rota": False}
@@ -655,6 +661,44 @@ def e2e_drives(args: list[str]) -> tuple[int, str]:
         drive("sdd", "Example Blue 4TB", 4e12, {"fstype": "ntfs", "label": "Old"}),
     ]
     return 0, json.dumps({"blockdevices": devices})
+
+
+# What changing over leaves behind, without a drive to change.
+E2E_CHANGE_OVER = """
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[2].split("=", 1)[1]) / "diskswap.json"
+state = json.loads(path.read_text())
+print("Stopping 3 apps that use your files", "They match", "Starting the apps again", sep="\\n")
+path.write_text(json.dumps({**state, "phase": "done"}))
+"""
+
+
+def e2e_swap(services: Services) -> None:
+    """Replacing a drive: a copy that is half way for a moment, then ready to change over."""
+    swap = services.swap
+    diskswap._used = lambda path: int(3.1e12)
+
+    def check(path: str, fingerprint: str, erase: str) -> Any:
+        disk = next(d for d in swap.prep._survey(services.fstab.read_text()) if d.path == path)
+        if disk.fingerprint != fingerprint or erase != disk.code:
+            raise DiskError(f"{path} was not confirmed")
+        return disk
+
+    def spawn(command: list[str]) -> None:
+        swap._save({**swap.state(), "copied": int(1.7e12), "speed": int(180e6)})
+
+        def ready() -> None:
+            state = swap.state()
+            if state is not None:
+                swap._save({**state, "phase": "copied"})
+
+        threading.Timer(4, ready).start()
+
+    # Made before this box had its own drives and fstab.
+    swap.prep.run, swap.prep.etc = e2e_drives, services.fstab.parent
+    swap.prep.check = check
+    services.swap_spawn = spawn
+    services.swap_command = [sys.executable, "-c", E2E_CHANGE_OVER]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -712,6 +756,7 @@ def main(argv: list[str] | None = None) -> int:
         services.disk_run = e2e_drives
         services.fstab = Path(tmp) / "fstab"
         services.fstab.write_text(E2E_FSTAB)
+        e2e_swap(services)
         services.disk_command = ["sh", "-c", 'echo "Preparing $*"', "sh"]
         services.claude = ("claude", fake_claude)
         services.release_notes = ReleaseNotes(transport=github_transport)

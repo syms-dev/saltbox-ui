@@ -36,6 +36,7 @@ const drives = (...disks: PhysicalDisk[]): Drives => ({
   disks: [SYSTEM, ...disks],
   fast: [],
   pool: '/mnt/local',
+  replaceable: [],
   targets: { fast: '/mnt/fast', pool: '/mnt/disk4' },
 });
 const JOBS = { busy: false, current: null, jobs: [], lock: null };

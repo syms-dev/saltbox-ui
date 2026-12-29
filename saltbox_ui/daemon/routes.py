@@ -471,6 +471,58 @@ def disks_add(request: Request, body: DiskAdd) -> dict[str, Any]:
         raise HTTPException(409, str(error)) from error
 
 
+class SwapBegin(BaseModel):
+    mount: str = Field(pattern=r"^/mnt/[A-Za-z0-9._/-]+$", max_length=64)
+    path: str = Field(pattern=r"^/dev/[A-Za-z0-9._-]+$", max_length=64)
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{32}$")
+    erase: str = Field(default="", pattern=r"^[A-Za-z0-9_-]*$", max_length=32)
+
+
+class SwapStep(BaseModel):
+    step: Literal["again", "finish", "cancel", "clear"]
+    # Change over although the files listed could not be copied.
+    accept_missing: bool = False
+
+
+@router.get("/disks/swap")
+def swap_status(request: Request) -> dict[str, Any]:
+    """The drive being replaced and how far it is, or null."""
+    from . import drives
+
+    return {"swap": drives.swap_view(services(request))}
+
+
+@router.post("/disks/swap", status_code=202)
+def swap_begin(request: Request, body: SwapBegin) -> dict[str, Any]:
+    """Start copying a drive to a new one, which is erased."""
+    from ..disks import DiskError
+    from . import drives
+
+    svc = services(request)
+    try:
+        drives.swap_begin(svc, **body.model_dump())
+    except DiskError as error:
+        raise HTTPException(409, str(error)) from error
+    return {"swap": drives.swap_view(svc)}
+
+
+@router.post("/disks/swap/step", status_code=202)
+def swap_step(request: Request, body: SwapStep) -> dict[str, Any]:
+    """Carry the copy on, change the drives over (a job), give up, or put the record away."""
+    from ..disks import DiskError
+    from . import drives
+
+    svc = services(request)
+    try:
+        job = drives.swap_step(svc, body.step, body.accept_missing)
+    except (DiskError, JobRunning) as error:
+        raise HTTPException(409, str(error)) from error
+    return {
+        "job": _job_view(svc, job) if job is not None else None,
+        "swap": drives.swap_view(svc),
+    }
+
+
 @router.post("/disks/fast", status_code=202)
 def disks_fast(request: Request, body: FastDriveJob) -> dict[str, Any]:
     """Give a fast drive a job: Plex's transcodes (a job rebuilds Plex), or SABnzbd's

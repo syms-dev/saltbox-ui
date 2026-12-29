@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 from ..appsetup.http import SetupError
 from ..disks import Disk, DiskError, find_pool, next_target, survey
+from ..diskswap import replaceable
 from ..doctor.probe import _default_run
 from ..runner import Job
+from ..state.host import disk_usage
 
 TRANSCODES_KEY = "plex_role_paths_transcodes_location"
 PLEX_TAGS = ["plex"]
@@ -80,6 +84,7 @@ def overview(svc: Any) -> dict[str, Any]:
     return {
         "disks": [disk.as_dict() for disk in disks],
         "pool": pool.target if pool is not None else None,
+        "replaceable": _replaceable(disks, fstab),
         "targets": targets,
         "fast": [
             {
@@ -160,3 +165,108 @@ def _make_like(new: Path, old: Path) -> None:
             os.chmod(folder, stat.S_IMODE(like.st_mode))
     except OSError as error:
         raise DiskError(f"could not make {new}: {error}") from error
+
+
+# -- replacing a drive ---------------------------------------------------------------------------
+COPY_UNIT = "saltbox-ui-drive-copy"
+RESUMES = 20
+
+
+def _replaceable(disks: list[Disk], fstab: str) -> list[dict[str, Any]]:
+    found = [(disk, mount) for disk in disks if (mount := replaceable(disk, fstab))]
+    usage = {
+        path: entry
+        for entry in disk_usage(tuple(mount for _, mount in found), mount_root=None)
+        for path in entry.get("paths") or [entry["path"]]
+    }
+    return [
+        {"mount": mount, "path": disk.path, "used": int(usage.get(mount, {}).get("used") or 0)}
+        for disk, mount in found
+    ]
+
+
+def _swap_args(svc: Any) -> list[str]:
+    # -I: Python must not pick up code from the folder it runs in.
+    return svc.swap_command or [sys.executable, "-I", "-m", "saltbox_ui.diskswap"]
+
+
+def _spawn(svc: Any) -> None:
+    """Copy in a unit of its own: it can take hours, and must outlive a restart of the daemon."""
+    command = [*_swap_args(svc), "copy", f"--state-dir={svc.layout.state_dir}"]
+    if svc.swap_spawn is not None:
+        svc.swap_spawn(command)
+        return
+    unit = ["systemd-run", "--quiet", "--collect", f"--unit={COPY_UNIT}"]
+    done = subprocess.run(
+        [*unit, *command], capture_output=True, text=True, check=False, timeout=30
+    )
+    if done.returncode != 0:
+        raise DiskError(f"the copy could not be started: {done.stderr.strip()[-300:]}")
+
+
+def swap_view(svc: Any) -> dict[str, Any] | None:
+    view = svc.swap.view()
+    if view is None:
+        return None
+    hidden = {"erase", "fingerprint", "uuid"}
+    for side in ("old", "new"):
+        view[side] = {k: v for k, v in view[side].items() if k not in hidden}
+    keep = ("phase", "mount", "old", "new", "total", "copied", "speed", "started", "active")
+    keep += ("error", "missing", "missing_count", "unreadable", "not_started", "finished")
+    return {k: view[k] for k in keep if k in view}
+
+
+def swap_begin(svc: Any, *, mount: str, path: str, fingerprint: str, erase: str) -> None:
+    svc.swap.begin(mount, path, fingerprint, erase)
+    try:
+        _spawn(svc)
+    except Exception:
+        svc.swap.cancel()  # nothing was written to either drive
+        raise
+
+
+def swap_step(svc: Any, step: str, accept_missing: bool = False) -> Job | None:
+    if step == "again":
+        svc.swap.again()
+        _spawn(svc)
+    elif step == "cancel":
+        svc.swap.cancel()
+    elif step == "clear":
+        svc.swap.clear()
+    else:
+        state = svc.swap.state()
+        if state is None or state["phase"] != "copied":
+            raise DiskError("the copy isn't finished yet")
+        command = [*_swap_args(svc), "finish", f"--state-dir={svc.layout.state_dir}"]
+        if accept_missing:
+            command.append("--accept-missing")
+        return svc.jobs.start_command(command, "diskswap")
+    return None
+
+
+def tick(svc: Any) -> None:
+    """Each minute: put an interrupted change-over right, carry on a copy the server's restart
+    cut off, and say once when a copy is ready or has stopped."""
+    state = svc.swap.state()
+    if state is None:
+        return
+    if state["phase"] == "finishing":
+        if not svc.jobs.busy:
+            svc.swap.repair()
+        return
+    if state["phase"] == "copying" and not state.get("error"):
+        fresh = time.time() - float(state.get("spawned") or 0) < 60
+        if not fresh and not svc.swap.running() and int(state.get("resumes") or 0) < RESUMES:
+            svc.swap.again(resumed=True)
+            _spawn(svc)
+        return
+    news = "ready" if state["phase"] == "copied" and not state.get("error") else state.get("error")
+    if state["phase"] == "done" or not news or svc.swap.announced(str(news)):
+        return
+    model = state["new"]["model"]
+    if news == "ready":
+        title = "The new drive is ready to change over"
+        text = f"Everything on {state['mount']} is copied to {model}. Finish it on Storage."
+    else:
+        title, text = "Replacing a drive has stopped", f"{news}. See Storage."
+    svc.automation.alert("disk", title, text)

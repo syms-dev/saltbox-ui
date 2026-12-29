@@ -12,6 +12,7 @@ import { JobPage } from './pages/job-page';
 import { AnimePage, DiscImagesPage, FourKPage, LibraryPage, ProfilesPage, SeedingPage } from './pages/library-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { AddDrivePage } from './pages/add-drive-page';
+import { ReplaceDrivePage } from './pages/replace-drive-page';
 import { BackupsPage, HealthPage, NetworkPage, StoragePage } from './pages/server-pages';
 import { UpdatesPage } from './pages/updates-page';
 
@@ -58,6 +59,7 @@ export function App(): React.ReactNode {
         <Route element={<HealthPage />} path="health" />
         <Route element={<StoragePage />} path="storage" />
         <Route element={<AddDrivePage />} path="storage/add" />
+        <Route element={<ReplaceDrivePage />} path="storage/replace" />
         <Route element={<NetworkPage />} path="network" />
         <Route element={<BackupsPage />} path="backups" />
         {/* System was split into the pages above; old links land on Health. */}
